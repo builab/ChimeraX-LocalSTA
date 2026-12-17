@@ -42,7 +42,7 @@ class CmdDesc:
 
 c = mods["chimerax.core.commands"]
 c.CmdDesc = CmdDesc
-for n in ("OpenFileNameArg", "StringArg", "IntArg", "FloatArg", "BoolArg"):
+for n in ("OpenFileNameArg", "StringArg", "IntArg", "FloatArg", "BoolArg", "ModelArg"):
     setattr(c, n, object())
 mods["chimerax.core.errors"].UserError = type("UserError", (Exception,), {})
 mods["chimerax.map"].MapArg = object()
@@ -75,6 +75,29 @@ class Volume:
 mods["chimerax.map"].Volume = Volume
 
 from localsta import mrcio  # noqa: E402
+import numpy as np  # noqa: E402
+
+
+class Place:
+    """Just enough of chimerax.geometry.Place."""
+
+    def __init__(self, matrix=None):
+        self.matrix = np.array(matrix if matrix is not None else np.eye(3, 4), dtype=float)
+
+    def __mul__(self, o):
+        m = np.eye(4)
+        m[:3] = self.matrix
+        n = np.eye(4)
+        n[:3] = o.matrix
+        return Place((m @ n)[:3])
+
+    def inverse(self):
+        m = np.eye(4)
+        m[:3] = self.matrix
+        return Place(np.linalg.inv(m)[:3])
+
+    def origin(self):
+        return self.matrix[:, 3].copy()
 
 
 class FakeVolume(Volume):
@@ -83,10 +106,45 @@ class FakeVolume(Volume):
         self.name = os.path.basename(path)
         self.id_string = str(mid)
         self.display = True
-        self.data = types.SimpleNamespace(step=(a, a, a), path=path)
+        self.data = types.SimpleNamespace(step=(a, a, a), path=path,
+                                          xyz_to_ijk=lambda xyz, a=a: np.asarray(xyz) / a)
+        self.scene_position = Place()
 
     def full_matrix(self):
         return self._m
+
+
+class FakeParticle:
+    def __init__(self, T):
+        self.T = T
+
+    def full_transform(self):
+        return self.T
+
+
+class FakeParticleList:
+    """Stand-in for an ArtiaX ParticleList."""
+
+    def __init__(self, transforms, mid, displayed=None):
+        self.name, self.id_string, self.deleted = "particles.star", str(mid), False
+        parts = [("id%d" % i, FakeParticle(T)) for i, T in enumerate(transforms)]
+        self.data = types.SimpleNamespace(get_all_transforms=lambda: None, __iter__=None)
+        self.data = FakeData(parts)
+        self.particle_ids = [p[0] for p in parts]
+        self.size = len(parts)
+        self.displayed_particles = displayed
+        self.scene_position = Place()
+
+
+class FakeData:
+    def __init__(self, parts):
+        self.parts = parts
+
+    def __iter__(self):
+        return iter(self.parts)
+
+    def get_all_transforms(self):
+        return None
 
 
 class Triggers:
@@ -190,9 +248,48 @@ def main():
     pump(job, app)
     print("command run: wrote", [os.path.basename(p) for p in job.written])
 
+    # 5. particles from an ArtiaX list, with the list and tomogram moved together in the scene
+    #    and 10 particles hidden; compare with the same particles from a STAR file
+    from localsta import core, star as starmod, geometry as geo
+    blocks = starmod.read_star(os.path.join(d, "particles.star"))
+    pb, rows, A, A_sub, c, pos_c, *_ = core._particle_geometry(
+        blocks, tomo.full_matrix().shape, tomo.data.step[0], core.Options(), lambda m: None)
+    a = tomo.data.step[0]
+    dims = np.array(tomo.full_matrix().shape[::-1], float)
+    vox = pos_c / a + dims / 2.0
+    T = [Place(np.hstack([A[i], (vox[i] * a)[:, None]])) for i in range(len(vox))]
+    shown = np.ones(len(T), bool)
+    shown[:10] = False
+    pl = FakeParticleList(T, len(session._models) + 1, displayed=shown)
+    move = Place(np.hstack([geo.axis_angle_matrices([[10, -20, 30]])[0], [[50.0], [-30.0], [12.0]]]))
+    pl.scene_position = move
+    tomo.scene_position = move
+    session._models.append(pl)
+    session.triggers.fire("ADD_MODELS")
+    print("particles menu:", [t.particles_menu.itemText(i) for i in range(t.particles_menu.count())])
+    t.particles_menu.setCurrentIndex(t.particles_menu.findData(pl))
+    t.ref_menu.setCurrentIndex(0)
+    t.iterations.setValue(2)
+    print("STAR row visible:", t.star_row.isVisibleTo(t.tool_window.ui_area),
+          "| displayed-only visible:", t.displayed_only.isVisibleTo(t.tool_window.ui_area))
+    t._run()
+    pump(t.job, app)
+    print("run 5 (ArtiaX list): %s" % t.status.text())
+    art_avg = mrcio.read_mrc(t.job.written[-2] if t.job.written[-1].endswith(".star")
+                             else t.job.written[-1])[0]
+    # the same 90 particles from the STAR file
+    pb.rows = [r for k, r in enumerate(pb.rows) if shown[k]]
+    sub = os.path.join(d, "sub.star")
+    starmod.write_star(sub, blocks)
+    eng = core.LocalSTA(tomo.full_matrix(), a, starmod.read_star(sub),
+                        core.Options(iterations=2), log=lambda m: None)
+    star_avg = eng.run()
+    print("ArtiaX list vs STAR file, final averages: max |difference| = %.2e (map RMS %.2e)"
+          % (np.abs(art_avg - star_avg).max(), star_avg.std()))
+
     files = sorted(f for f in os.listdir(d) if "_ave" in f)
     print("files:", files)
-    print("open models:", [(m.id_string, m.name, m.display) for m in session._models])
+    print("open models:", [(m.id_string, m.name, getattr(m, "display", None)) for m in session._models])
     errs = [l for l in session.log if l.startswith("ERROR")]
     print("errors in log:", errs or "none")
     for l in session.log:

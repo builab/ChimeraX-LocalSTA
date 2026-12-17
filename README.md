@@ -1,7 +1,8 @@
 # ChimeraX LocalSTA
 
-Quick local subtomogram averaging inside ChimeraX. Give it one open tomogram and a STAR file
-whose particles already have reasonable orientations. It aligns each particle in a small
+Quick local subtomogram averaging inside ChimeraX. Give it one open tomogram and particles
+that already have reasonable orientations: an ArtiaX particle list open in ChimeraX, or a
+STAR file. It aligns each particle in a small
 neighbourhood of its STAR pose against a reference, averages, and repeats for 2–3
 iterations. Each average is saved with a new number and opened as soon as it is ready.
 
@@ -23,12 +24,20 @@ Then restart ChimeraX, or run `toolshed reload installed`.
 
 ## Use: Tools › Volume Data › LocalSTA
 
-1. Open the tomogram (`open tomo1.mrc`). Optionally open a reference map too.
+1. Open the tomogram, and the particles if you use ArtiaX. Optionally open a reference map.
 2. In the panel:
-   - choose the **STAR file**;
-   - choose the **Tomogram**;
-   - choose a **Reference**, or leave it at *None* to start from the particles' own average.
+   - **Particles:** pick an open ArtiaX particle list, or *STAR file...* and browse to one;
+   - **Tomogram:** pick the tomogram;
+   - **Reference:** pick a map, or leave it at *None* to start from the particles' own average.
 3. Press **Run**. A progress bar shows each step, and **Stop** ends the run.
+
+**ArtiaX particle lists.** LocalSTA uses the poses exactly as ArtiaX shows them. That works
+for any format ArtiaX opened (RELION, Dynamo, PEET, Artiatomi, ...) and includes particles
+you moved, rotated or deleted there. With *Displayed particles only* (on by default),
+particles hidden in ArtiaX are left out. The refined poses are written as a one-block STAR
+file (`rlnCoordinateX/Y/Z` in tomogram voxels, RELION angles), which ArtiaX can open again.
+For RELION lists, ArtiaX's rotations are the same matrices LocalSTA uses, so nothing is
+converted.
 
 Outputs go next to the tomogram, numbered after any that are already there:
 
@@ -46,6 +55,7 @@ one run can be chosen as the reference for the next.
 The same from the command line:
 
 ```
+localsta #1 particles #3                      # an ArtiaX particle list
 localsta #1 star particles.star
 localsta #1 star particles.star reference #2 iterations 2 angStep 4
 ```
@@ -54,7 +64,9 @@ localsta #1 star particles.star reference #2 iterations 2 angStep 4
 
 | Panel / keyword | Default | Meaning |
 |---|---|---|
-| STAR file / `star` | (required) | RELION 4/5, Warp, or a simple one-block STAR file |
+| Particles / `particles` | — | An open ArtiaX particle list |
+| Displayed particles only / `displayedOnly` | on | ArtiaX lists: skip particles hidden in ArtiaX |
+| STAR file / `star` | — | RELION 4/5, Warp, or a simple one-block STAR file (instead of `particles`) |
 | Reference / `reference` | none | Map used as the first reference; else the STAR-pose average |
 | rlnTomoName / `tomoName` | — | Which tomogram, if the STAR holds several |
 | Box size / `box` | 48 | Cube edge in voxels (after binning); about 1.5–2× the particle |
@@ -179,7 +191,7 @@ along Z.
 cd tests
 python synthetic.py /tmp/lsta --npart 100          # also: --format relion4|simple, --reference truth
 python synthetic.py /tmp/lsta_noise --pure-noise
-python mock_chimerax.py /tmp/lsta                  # the panel and command, offscreen Qt (needs PyQt6)
+python mock_chimerax.py /tmp/lsta                  # panel, command and ArtiaX input, offscreen Qt (needs PyQt6)
 ```
 
 ## Licence
