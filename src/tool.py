@@ -35,7 +35,9 @@ class LocalSTATool(ToolInstance):
 
         inp = QGroupBox("Input")
         f = QFormLayout(inp)
-        row = QWidget()
+        self.particles_menu = QComboBox()
+        f.addRow("Particles", self.particles_menu)
+        self.star_row = row = QWidget()
         h = QHBoxLayout(row)
         h.setContentsMargins(0, 0, 0, 0)
         self.star_edit = QLineEdit()
@@ -45,6 +47,10 @@ class LocalSTATool(ToolInstance):
         h.addWidget(self.star_edit, 1)
         h.addWidget(b)
         f.addRow("STAR file", row)
+        self.star_label = f.labelForField(row)
+        self.displayed_only = QCheckBox("Displayed particles only")
+        self.displayed_only.setChecked(True)
+        f.addRow("", self.displayed_only)
         self.tomo_menu = QComboBox()
         f.addRow("Tomogram", self.tomo_menu)
         self.ref_menu = QComboBox()
@@ -125,6 +131,7 @@ class LocalSTATool(ToolInstance):
         lay.addStretch(1)
         self.tomo_menu.currentIndexChanged.connect(self._update_output_label)
         self.star_edit.textChanged.connect(self._update_output_label)
+        self.particles_menu.currentIndexChanged.connect(self._source_changed)
 
     # --- volume menus ---------------------------------------------------------
 
@@ -135,7 +142,33 @@ class LocalSTATool(ToolInstance):
     def _models_changed(self, *args):
         self._fill_volume_menus()
 
+    _STAR = "STAR file..."
+
+    def _fill_particles_menu(self):
+        from . import artiax_source
+        menu = self.particles_menu
+        cur = menu.currentData()
+        menu.blockSignals(True)
+        menu.clear()
+        for pl in artiax_source.particle_lists(self.session):
+            menu.addItem("ArtiaX #%s %s (%d particles)" % (pl.id_string, pl.name,
+                                                          artiax_source.list_size(pl)), pl)
+        menu.addItem(self._STAR, self._STAR)
+        idx = menu.findData(cur) if cur is not None else -1
+        menu.setCurrentIndex(idx if idx >= 0 else 0)
+        menu.blockSignals(False)
+        self._source_changed()
+
+    def _source_changed(self, *args):
+        from_file = self.particles_menu.currentData() == self._STAR
+        self.star_row.setVisible(from_file)
+        if self.star_label is not None:
+            self.star_label.setVisible(from_file)
+        self.displayed_only.setVisible(not from_file)
+        self._update_output_label()
+
     def _fill_volume_menus(self):
+        self._fill_particles_menu()
         vols = self._volumes()
         for menu, none_text in ((self.tomo_menu, None),
                                 (self.ref_menu, "None (average of the particles at the STAR poses)")):
@@ -157,9 +190,9 @@ class LocalSTATool(ToolInstance):
         v = self.tomo_menu.currentData()
         if v is None:
             return
-        star = self.star_edit.text().strip() or "."
+        star = self.star_edit.text().strip() if self.particles_menu.currentData() == self._STAR else None
         try:
-            folder = runner.output_folder(v, star)
+            folder = runner.output_folder(v, star or None)
             self.out_label.setText("Output: %s_aveNNN.mrc (+ .star) in %s"
                                    % (runner.output_prefix(v), folder))
         except Exception:
@@ -187,9 +220,11 @@ class LocalSTATool(ToolInstance):
 
     def _run(self):
         from . import runner
-        star = self.star_edit.text().strip()
+        src = self.particles_menu.currentData()
+        plist = None if src == self._STAR else src
+        star = self.star_edit.text().strip() if plist is None else None
         vol = self.tomo_menu.currentData()
-        if not star or not os.path.isfile(star):
+        if plist is None and (not star or not os.path.isfile(star)):
             self.status.setText("Choose an existing STAR file.")
             return
         if vol is None:
@@ -205,7 +240,9 @@ class LocalSTATool(ToolInstance):
         self.bar.setRange(0, 0)
         try:
             self.job = runner.Job(self.session, vol, star, self._options(), reference=ref,
-                                  on_progress=self._progress, on_finish=self._finished).start()
+                                  on_progress=self._progress, on_finish=self._finished,
+                                  particle_list=plist,
+                                  displayed_only=self.displayed_only.isChecked()).start()
         except Exception as e:
             self._finished(False, "Error: %s" % e)
 
