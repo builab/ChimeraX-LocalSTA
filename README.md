@@ -48,6 +48,9 @@ Outputs go next to the tomogram, numbered after any that are already there:
 | `tomo1_ave003.mrc` + `.star` | After iteration 2 |
 | ... | |
 
+The saved averages are low-passed by the *Average filter* (30 Å by default). This is
+separate from the 40 Å alignment low-pass, and doesn't change the alignment.
+
 A second run continues the numbering (`tomo1_ave005.mrc`, ...), so nothing is overwritten.
 Each new average is opened, and the previous ones from that run are hidden. An average from
 one run can be chosen as the reference for the next.
@@ -73,6 +76,7 @@ localsta #1 star particles.star reference #2 iterations 2 angStep 4
 | Binning / `bin` | 1 | Integer binning of the tomogram before cutting cubes |
 | Mask diameter / `diameter` | 70% of box | Soft spherical mask for alignment (Å) |
 | Alignment low-pass / `lowpass` | 40 Å | Highest resolution used for alignment |
+| Average filter / `avgLowpass` | 30 Å | Low-pass of the saved averages: pick from the list or type a value; *None* (or `avgLowpass 0`) saves them unfiltered |
 | Angular search / `angRange` | ±12° | Search radius around each particle's orientation |
 | Angular step / `angStep` | 3° | Step of the search grid (4° is about twice as fast) |
 | Shift search / `shiftRange` | ±2 voxels | Search radius for the position |

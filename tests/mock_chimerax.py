@@ -233,6 +233,13 @@ def main():
     t0 = time.time()
     pump(t.job, app)
     print("run 1: %s (%.1f s)" % (t.status.text(), time.time() - t0))
+    v = mrcio.read_mrc(t.job.written[-2])[0]          # last average of run 1
+    n, ap = v.shape[0], mrcio.read_mrc(t.job.written[-2])[1]
+    k = np.fft.fftfreq(n) * n
+    kn = np.sqrt(k[:, None, None] ** 2 + k[None, :, None] ** 2 + k[None, None, :] ** 2)
+    P = np.abs(np.fft.fftn(v)) ** 2
+    print("average filter %s A: power beyond %.0f A = %.1e of total"
+          % (t.avg_filter.currentText(), n * ap / (n * ap / 30 + 2), P[kn > n * ap / 30 + 2].sum() / P.sum()))
     # 2. with a reference, 2 iterations
     t.ref_menu.setCurrentIndex(t.ref_menu.findData(ref))
     t._run()
@@ -283,7 +290,7 @@ def main():
     starmod.write_star(sub, blocks)
     eng = core.LocalSTA(tomo.full_matrix(), a, starmod.read_star(sub),
                         core.Options(iterations=2), log=lambda m: None)
-    star_avg = eng.run()
+    star_avg = core.lowpass_map(eng.run(), a, t._avg_filter_value())   # same filter as the panel
     print("ArtiaX list vs STAR file, final averages: max |difference| = %.2e (map RMS %.2e)"
           % (np.abs(art_avg - star_avg).max(), star_avg.std()))
 
