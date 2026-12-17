@@ -83,10 +83,15 @@ def main():
     ap.add_argument("--box", type=int, default=48)
     ap.add_argument("--pose-error", type=float, default=3.0, help="deg, std of STAR angle error")
     ap.add_argument("--pure-noise", action="store_true", help="no particles at all (bias test)")
-    ap.add_argument("--no-loo", action="store_true")
     ap.add_argument("--threads", type=int, default=0)
-    ap.add_argument("--lowpass", type=float, default=35.0)
-    ap.add_argument("--fine", type=float, default=None)
+    ap.add_argument("--lowpass", type=float, default=40.0)
+    ap.add_argument("--iterations", type=int, default=3)
+    ap.add_argument("--ang-range", type=float, default=12.0)
+    ap.add_argument("--ang-step", type=float, default=3.0)
+    ap.add_argument("--shift-range", type=float, default=2.0)
+    ap.add_argument("--npart", type=int, default=0, help="use only this many particles in the STAR")
+    ap.add_argument("--reference", choices=["none", "truth"], default="none",
+                    help="truth: the true map, low-passed to 40 A, as the first reference")
     ap.add_argument("--format", choices=["relion5", "relion4", "simple"], default="relion5",
                     help="STAR layout to write and read back")
     args = ap.parse_args()
@@ -134,6 +139,10 @@ def main():
     dR = geo.axis_angle_matrices(axis * ang[:, None])
     A_star = dR @ A_true
     pos_star = pos + rng.normal(0, 0.7, pos.shape)
+    if args.npart:
+        sel = rng.choice(npart, args.npart, replace=False)
+        A_true, A_star, pos, pos_star = A_true[sel], A_star[sel], pos[sel], pos_star[sel]
+        npart = len(sel)
     dims = np.array([nx, ny, nz], float)
     cen = pos_star * apix - dims * apix / 2
     eul = [geo.matrix_to_euler(A_star[i]) for i in range(npart)]
@@ -179,12 +188,18 @@ def main():
     # run LocalSTA from the files, as a user would
     vol, a = mrcio.read_mrc(tomo_path)
     blocks = star.read_star(star_path)
-    opts = core.Options(box=args.box, lowpass=args.lowpass, fine_step=args.fine, leave_one_out=not args.no_loo, threads=args.threads)
+    opts = core.Options(box=args.box, lowpass=args.lowpass, iterations=args.iterations,
+                        ang_range=args.ang_range, ang_step=args.ang_step,
+                        shift_range=args.shift_range, threads=args.threads)
+    refarg = None
+    if args.reference == "truth":
+        refarg = (np.fft.irfftn(np.fft.rfftn(ref) * (np.sqrt(
+            np.fft.fftfreq(nref)[:, None, None] ** 2 + np.fft.fftfreq(nref)[None, :, None] ** 2 +
+            np.fft.rfftfreq(nref)[None, None, :] ** 2) <= apix / 40.0), s=ref.shape).astype(np.float32), apix)
     t0 = time.time()
-    sta = core.LocalSTA(vol, a, blocks, opts)
+    sta = core.LocalSTA(vol, a, blocks, opts, reference=refarg)
     avg0 = sta.average()
-    sta.run()
-    avg1 = sta.average()
+    avg1 = sta.run()
     t_total = time.time() - t0
     mrcio.write_mrc(os.path.join(args.outdir, "average_start.mrc"), avg0, sta.apix)
     mrcio.write_mrc(os.path.join(args.outdir, "average.mrc"), avg1, sta.apix)

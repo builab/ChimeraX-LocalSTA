@@ -1,21 +1,21 @@
-"""LocalSTA: light local subtomogram refinement from a STAR file and one tomogram.
+"""LocalSTA engine: quick local subtomogram averaging from a STAR file and one tomogram.
 
 Pure numpy; no ChimeraX imports, so it can be tested and run on its own.
 
-Method (one pass per iteration):
-  * Cut a cube around each particle (nearest voxel; the remainder is the starting shift).
-  * The reference is the wedge-weighted average of all particles at their current
-    poses, built in Fourier space on a 2x-oversampled grid. With leave_one_out each
-    particle is aligned to the average of all the others.
-  * Each particle is scored by a missing-wedge-constrained, band-limited
-    cross-correlation over a small grid of rotations around its current pose
-    (coarse, then fine), with all shifts within shift_range scored at once.
-  * Poses are updated together, the average rebuilt, and the loop stops when the
-    poses stop changing.
+Per iteration:
+  * The reference is the given map (first iteration only) or the plain average of the
+    particles at their current poses (the average of the STAR poses to start with).
+  * Each particle is scored against the reference over a cubic grid of small rotations
+    around its current orientation (default +-12 deg in 3 deg steps) and all shifts within
+    shift_range at once, by a band-limited cross-correlation that compares only the
+    frequencies the particle measured (its missing wedge).
+  * The new average is the plain mean of the particles turned back by their poses
+    (no missing-wedge correction), and becomes the next reference.
 """
 
 import math
 import os
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -27,28 +27,36 @@ from .star import find_particle_block, optics_value
 
 class Options:
     def __init__(self, **kw):
-        self.box = 64                # cube edge, voxels after binning
+        self.box = 48                # cube edge, voxels after binning
         self.bin = 1                 # integer binning of the tomogram
         self.diameter = None         # particle diameter (A); default 70% of the box
-        self.lowpass = 35.0          # alignment low-pass (A)
-        self.ang_range = 5.0         # coarse search radius (deg)
-        self.ang_step = 2.5          # coarse step (deg)
-        self.fine_step = None        # fine step (deg); default ang_step / 2.5
-        self.shift_range = 3.0       # shift search radius (voxels after binning)
-        self.max_iter = 5
+        self.lowpass = 40.0          # alignment low-pass (A)
+        self.ang_range = 12.0        # search radius around each orientation (deg)
+        self.ang_step = 3.0          # angular step (deg)
+        self.shift_range = 2.0       # shift search radius (voxels after binning)
+        self.iterations = 3
+        self.wedge = True            # compare only measured frequencies when aligning
         self.min_tilt = -60.0
         self.max_tilt = 60.0
-        self.leave_one_out = True
         self.tomo_name = None        # rlnTomoName to use if the STAR holds several
         self.coord_apix = None       # pixel size of rlnCoordinateX/Y/Z and rlnOriginX/Y/Z
         self.threads = 0             # 0: all cores
-        self.converge_angle = 0.5    # deg (median change)
-        self.converge_shift = 0.5    # voxels (median change)
         for k, v in kw.items():
             if not hasattr(self, k):
                 raise TypeError("unknown option %r" % k)
             if v is not None:
                 setattr(self, k, v)
+
+
+class Cancelled(Exception):
+    pass
+
+
+def next_output_number(folder, prefix):
+    """1 + the highest NNN of existing <prefix>_aveNNN.mrc files in folder."""
+    pat = re.compile(re.escape(prefix) + r"_ave(\d+)\.mrc$")
+    nums = [int(m.group(1)) for f in os.listdir(folder or ".") for m in [pat.match(f)] if m]
+    return max(nums) + 1 if nums else 1
 
 
 # ----------------------------------------------------------------------------
@@ -138,7 +146,7 @@ def _int_ball(radius):
 # reading particles
 
 class Particle:
-    __slots__ = ("row", "A", "A_sub", "c_coord", "coord_apix", "centre", "s", "cube", "score")
+    __slots__ = ("row", "A", "A_sub", "c_coord", "coord_apix", "centre", "s", "cube", "score", "P")
 
 
 def _particle_geometry(blocks, tomo_shape_zyx, apix, opts, log):
@@ -216,33 +224,32 @@ def _particle_geometry(blocks, tomo_shape_zyx, apix, opts, log):
     return pb, rows, A, A_sub, c, pos_c, coord_apix, centred, has_origin
 
 
-# ----------------------------------------------------------------------------
-# the refinement
-
 class LocalSTA:
-    def __init__(self, tomogram, apix, star_blocks, options=None, log=print, status=None):
-        self.o = options or Options()
+    def __init__(self, tomogram, apix, star_blocks, options=None, reference=None,
+                 log=print, progress=None):
+        """tomogram: array [z, y, x]; apix: its voxel size (A).
+        reference: None, or (array [z, y, x], voxel size) used as the first reference.
+        progress(text, done, total) is called from worker threads."""
+        self.o = o = options or Options()
         self.log = log
-        self.status = status or (lambda msg: None)
-        o = self.o
+        self.progress = progress or (lambda text, done, total: None)
+        self.cancelled = False
         t0 = time.time()
         self.apix_tomo = float(apix)
         self.b = int(o.bin)
         self.apix = self.apix_tomo * self.b
-        self.N = int(o.box)
-        if self.N % 2:
-            self.N += 1
-        N = self.N
+        self.N = int(o.box) + (int(o.box) % 2)
+        N, h = self.N, self.N // 2
         tomo = _bin(np.asarray(tomogram, dtype=np.float32), self.b)
         self.blocks = star_blocks
         (self.pb, self.rows, A, A_sub, self.c_coord, pos_c, coord_apix,
-         self.centred, self.has_origin) = _particle_geometry(star_blocks, np.shape(tomogram), self.apix_tomo, o, log)
+         self.centred, self.has_origin) = _particle_geometry(star_blocks, np.shape(tomogram),
+                                                             self.apix_tomo, o, log)
         self.dims_xyz = np.array(np.shape(tomogram)[::-1], dtype=np.float64)
 
-        # positions in voxels of the binned tomogram
+        # cut the cubes
         vox = (pos_c / self.apix_tomo + self.dims_xyz / 2.0) / self.b
         nz, ny, nx = tomo.shape
-        h = N // 2
         edge_w = max(2, N // 16)
         shell = np.ones((N, N, N), bool)
         shell[edge_w:-edge_w, edge_w:-edge_w, edge_w:-edge_w] = False
@@ -256,219 +263,196 @@ class LocalSTA:
                 continue
             cube = tomo[lo[2]:lo[2] + N, lo[1]:lo[1] + N, lo[0]:lo[0] + N].astype(np.float32)
             e = cube[shell]
-            sd = float(e.std()) or 1.0
-            cube = (cube - float(e.mean())) / sd
+            cube = (cube - float(e.mean())) / (float(e.std()) or 1.0)
             p = Particle()
             p.row, p.A, p.A_sub, p.c_coord = self.rows[i], A[i].copy(), A_sub[i], self.c_coord[i]
             p.coord_apix = float(coord_apix[i])
             p.centre, p.s, p.cube, p.score = ci, vox[i] - ci, cube, 0.0
             self.particles.append(p)
         self.coord_apix_default = float(coord_apix[0]) if len(coord_apix) else self.apix_tomo
+        del tomo
         if skipped:
             log("Skipped %d particle(s) closer to the tomogram edge than half the box." % skipped)
-        if len(self.particles) < 3:
-            raise ValueError("Only %d particle(s) fit in the tomogram with box %d." %
-                             (len(self.particles), N))
-        del tomo
+        if len(self.particles) < 2:
+            raise ValueError("Only %d particle(s) fit in the tomogram with box %d. Check the "
+                             "box size and the coordinate pixel size." % (len(self.particles), N))
 
         diam = o.diameter if o.diameter else 0.7 * N * self.apix
         self.mask_radius = min(diam / 2.0 / self.apix, h - 4)
         self.mask = _soft_sphere(N, self.mask_radius, 3.0)
         self.box_mask = _soft_sphere(N, h - 3, 3.0)
 
-        # Fourier geometry
-        self.kr = N * self.apix / float(o.lowpass)
-        if self.kr > h - 2:
-            self.kr = h - 2.0
-            log("Low-pass is finer than the box allows; using %.1f A."
-                % (N * self.apix / self.kr))
+        # Fourier points used for alignment (one half of Fourier space)
+        self.kr = min(N * self.apix / float(o.lowpass), h - 2.0)
         kmax = self.kr + 2.0
         k = _int_ball(kmax)
         k = k[_half_space(k)]
-        kn = np.linalg.norm(k, axis=1)
-        k = k[kn >= 1.5]
+        k = k[np.linalg.norm(k, axis=1) >= 1.5]
         kn = np.linalg.norm(k, axis=1)
         bp = np.ones(len(k), np.float32)
         ramp = kn > self.kr
         bp[ramp] = 0.5 + 0.5 * np.cos(np.pi * (kn[ramp] - self.kr) / 2.0)
         self.k = k.astype(np.float64)
         self.k2f = (2.0 * k).astype(np.float32)
-        self.Wk = geo.wedge_mask(k[:, 0], k[:, 1], k[:, 2], o.min_tilt, o.max_tilt)
+        if o.wedge:
+            self.Wk = geo.wedge_mask(k[:, 0], k[:, 1], k[:, 2], o.min_tilt, o.max_tilt)
+        else:
+            self.Wk = np.ones(len(k), np.float32)
         self.wbp2 = (self.Wk * bp * bp).astype(np.float32)
+        # low-resolution subset for pre-screening the rotations
+        self.lo = np.nonzero(kn <= max(self.kr / 2.0, 4.0))[0]
+        km = np.mod(k, N).astype(np.int64)
+        self.k_flat = (km[:, 2] * N + km[:, 1]) * N + km[:, 0]
+        self.K2 = int(math.ceil(2.0 * kmax)) + 2
 
-        # padded (2x) reference grid in the reference frame
-        self.RQ = 2.0 * kmax + 1.0
-        self.K2 = int(math.ceil(self.RQ)) + 2
-        q = _int_ball(self.RQ)
-        keep = _half_space(q) | np.all(q == 0, axis=1)
-        self.q = q[keep].astype(np.float64)
-        S = 2 * self.K2 + 1
-        self.q_idx = ((self.q[:, 2] + self.K2) * S + (self.q[:, 1] + self.K2)) * S + (self.q[:, 0] + self.K2)
-        self.q_idx_neg = ((-self.q[:, 2] + self.K2) * S + (-self.q[:, 1] + self.K2)) * S + (-self.q[:, 0] + self.K2)
-        self.q_idx = self.q_idx.astype(np.int64)
-        self.q_idx_neg = self.q_idx_neg.astype(np.int64)
-
-        # pruned DFT matrices for the padded particle transform
-        a = np.arange(-self.K2, self.K2 + 1)
-        x = np.arange(N) - h
-        self.E = np.exp(-2j * np.pi * np.outer(x, a) / (2.0 * N)).astype(np.complex64)
-        # unpadded alignment points are the padded cube's even indices
-        kk = (2 * k + self.K2).astype(np.int64)
-        self.k_idx = (kk[:, 2] * S + kk[:, 1]) * S + kk[:, 0]
-
-        # shift grids: whole voxels around the current shift (coarse stage), then
-        # quarter voxels around the best one (fine stage), so that rotations are never
-        # chosen to make up for a shift the grid cannot express
+        # shifts: whole voxels around the current shift, limited to shift_range from the
+        # cube centre; then a parabolic sub-voxel step
         T = float(o.shift_range)
-        t = _int_ball(T + 1.0)
+        t = _int_ball(math.ceil(T) + 1.0)
         self.shifts = t.astype(np.float64)
         self.Eshift = np.exp(2j * np.pi * (self.k @ self.shifts.T) / N).astype(np.complex64)
         self.shift_lookup = {tuple(v): j for j, v in enumerate(t)}
-        g = np.arange(-2, 3)
-        fx, fy, fz = np.meshgrid(g, g, g, indexing="ij")
-        f = np.stack([fx.ravel(), fy.ravel(), fz.ravel()], axis=1)
-        self.fine_shifts = f * 0.25
-        self.Efine = np.exp(2j * np.pi * (self.k @ self.fine_shifts.T) / N).astype(np.complex64)
-        self.fine_lookup = {tuple(v): j for j, v in enumerate(f)}
 
-        fine = o.fine_step if o.fine_step else o.ang_step / 2.5
-        self.rot1 = geo.local_rotation_grid(o.ang_step, max(1, round(o.ang_range / o.ang_step)))
-        self.rot2 = geo.local_rotation_grid(fine, 2)
+        self.rots = geo.local_rotation_grid(o.ang_step, max(1, int(round(o.ang_range / o.ang_step))))
         self.threads = o.threads or os.cpu_count() or 1
-        log("LocalSTA: %d particles, box %d at %.3g A/voxel (bin %d), mask diameter %.0f A, "
-            "low-pass %.1f A, %d+%d rotations, %d shifts, wedge %g..%g deg, leave-one-out %s. "
+        self.n_keep = 10
+
+        # each particle's transform, once
+        for p in self.particles:
+            F = np.fft.fftn(np.fft.ifftshift(p.cube * self.mask)).ravel()
+            p.P = (F[self.k_flat] * self.Wk).astype(np.complex64)
+
+        self.reference = None
+        if reference is not None:
+            self.reference = self._resample(*reference)
+        log("LocalSTA: %d particles, box %d at %.4g A/voxel (bin %d), mask %.0f A, low-pass %.0f A, "
+            "%d rotations (+-%g deg, %g deg steps), shifts +-%g voxel, missing wedge %s; reference: %s. "
             "Setup %.1f s." % (len(self.particles), N, self.apix, self.b, 2 * self.mask_radius * self.apix,
-                               N * self.apix / self.kr, len(self.rot1), len(self.rot2), len(self.shifts),
-                               o.min_tilt, o.max_tilt, "on" if o.leave_one_out else "off",
+                               N * self.apix / self.kr, len(self.rots), o.ang_range, o.ang_step, T,
+                               ("%g..%g deg" % (o.min_tilt, o.max_tilt)) if o.wedge else "ignored",
+                               "given map" if reference is not None else "average at the STAR poses",
                                time.time() - t0))
 
-    # --- Fourier pieces ------------------------------------------------------
+    def cancel(self):
+        self.cancelled = True
 
-    def _padded_ft(self, cube):
-        """Padded (2x) Fourier transform of the masked cube, as a full cube [kz, ky, kx]."""
-        p = (cube * self.mask).astype(np.float32)
-        E = self.E
-        t1 = np.tensordot(p, E, axes=([2], [0]))     # z, y, a
-        t2 = np.tensordot(t1, E, axes=([1], [0]))    # z, a, b
-        t3 = np.tensordot(t2, E, axes=([0], [0]))    # a, b, c
-        return np.ascontiguousarray(t3.transpose(2, 1, 0))
+    # --- pieces --------------------------------------------------------------
 
-    def _contribution(self, G, A, s):
-        """This particle's share of the reference: values and wedge weights on the
-        reference grid points self.q (reference frame, padded units)."""
-        kp = self.q @ A.T                            # A @ q for every q
-        w = geo.wedge_mask(kp[:, 0], kp[:, 1], kp[:, 2], self.o.min_tilt, self.o.max_tilt)
-        v = _interp_complex(G, kp, self.K2)
-        ph = np.exp(2j * np.pi * (kp @ s) / (2.0 * self.N)).astype(np.complex64)
-        return (v * ph * w).astype(np.complex64), w
+    def _resample(self, vol, apix_ref):
+        """A map on this run's grid (box N, voxel self.apix), centred on the map's centre."""
+        vol = np.asarray(vol, dtype=np.float32)
+        N, h = self.N, self.N // 2
+        g = np.arange(N) - h
+        Z, Y, X = np.meshgrid(g, g, g, indexing="ij")
+        c = np.array([s // 2 for s in vol.shape[::-1]], dtype=np.float64)
+        xr = np.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=1) * (self.apix / float(apix_ref)) + c
+        return _interp_real(vol, xr).reshape(N, N, N)
 
-    def _reference_cube(self, num, den):
-        S = 2 * self.K2 + 1
-        R = np.where(den > 0.5, num / np.maximum(den, 1e-6), 0).astype(np.complex64)
-        cube = np.zeros(S * S * S, np.complex64)
-        cube[self.q_idx_neg] = np.conj(R)
-        cube[self.q_idx] = R
-        return cube.reshape(S, S, S)
+    def _ref_cube(self, ref):
+        """2x oversampled Fourier transform of the masked reference, as a cube centred on K2."""
+        N = self.N
+        pad = np.zeros((2 * N,) * 3, np.float32)
+        h = N // 2
+        pad[N - h:N - h + N, N - h:N - h + N, N - h:N - h + N] = ref * self.mask
+        F = np.fft.fftshift(np.fft.fftn(np.fft.ifftshift(pad)))
+        K2 = self.K2
+        return np.ascontiguousarray(F[N - K2:N + K2 + 1, N - K2:N + K2 + 1, N - K2:N + K2 + 1]
+                                    ).astype(np.complex64)
 
-    def _score(self, P, Rc, rots, E):
-        """Scores (n_rot, n_shift) of rotations `rots` (n, 3, 3), full orientations,
-        for the shifts whose phases are the columns of E."""
-        q = np.matmul(self.k2f[None, :, :], rots.astype(np.float32))  # (2k)^T A = (2 A^T k)^T
-        Rv = _interp_complex(Rc, q, self.K2)                     # (b, n)
-        norm = np.sqrt(2.0 * np.sum(self.wbp2 * (Rv.real ** 2 + Rv.imag ** 2), axis=1)) + 1e-12
-        Q = (P * self.wbp2)[None, :] * np.conj(Rv)
-        cc = 2.0 * np.real(Q @ E)
-        return cc / norm[:, None]
+    def _score(self, P, Rc, rots, sel=None):
+        """Scores (n_rot, n_shift); sel restricts the sum to a subset of Fourier points."""
+        k2f, wbp2, E = self.k2f, self.wbp2, self.Eshift
+        if sel is not None:
+            k2f, wbp2, E, P = k2f[sel], wbp2[sel], E[sel], P[sel]
+        q = np.matmul(k2f[None, :, :], rots.astype(np.float32))   # 2 A^T k
+        Rv = _interp_complex(Rc, q, self.K2)
+        norm = np.sqrt(2.0 * np.sum(wbp2 * (Rv.real ** 2 + Rv.imag ** 2), axis=1)) + 1e-12
+        Q = (P * wbp2)[None, :] * np.conj(Rv)
+        return 2.0 * np.real(Q @ E) / norm[:, None]
 
-    def _subvoxel(self, sc_row, j):
-        """Parabolic refinement of the best point of the quarter-voxel grid (voxels)."""
-        idx = np.rint(self.fine_shifts[j] / 0.25).astype(int)
-        t = self.fine_shifts[j].copy()
-        best = sc_row[j]
-        for ax in range(3):
+    def _align_one(self, p, Rc):
+        if self.cancelled:
+            return None
+        T = float(self.o.shift_range)
+        P1 = p.P * np.exp(2j * np.pi * (self.k @ p.s) / self.N).astype(np.complex64)
+        bad = np.linalg.norm(p.s + self.shifts, axis=1) > T
+        rots = self.rots @ p.A
+        if len(rots) > 2 * self.n_keep:
+            # pre-screen every rotation at half resolution, then score the best at full
+            sc0 = self._score(P1, Rc, rots, self.lo)
+            sc0[:, bad] = -np.inf
+            keep = np.argsort(sc0.max(axis=1))[-self.n_keep:]
+            rots = rots[keep]
+        sc = self._score(P1, Rc, rots)
+        if bad.all():                                   # drifted out: recentre
+            p.s = np.zeros(3)
+            return self._align_one(p, Rc)
+        sc[:, bad] = -np.inf
+        b, j = divmod(int(np.argmax(sc)), sc.shape[1])
+        t = self.shifts[j].copy()
+        row = sc[b]
+        for ax in range(3):                             # parabolic sub-voxel step
             e = np.zeros(3, int)
             e[ax] = 1
-            jm = self.fine_lookup.get(tuple(idx - e))
-            jp = self.fine_lookup.get(tuple(idx + e))
-            if jm is None or jp is None:
+            jm = self.shift_lookup.get(tuple((self.shifts[j] - e).astype(int)))
+            jp = self.shift_lookup.get(tuple((self.shifts[j] + e).astype(int)))
+            if jm is None or jp is None or not (np.isfinite(row[jm]) and np.isfinite(row[jp])):
                 continue
-            a, c = sc_row[jm], sc_row[jp]
-            d = a - 2 * best + c
+            d = row[jm] - 2 * row[j] + row[jp]
             if d < 0:
-                t[ax] += 0.25 * float(np.clip(0.5 * (a - c) / d, -0.5, 0.5))
-        return t
+                t[ax] += float(np.clip(0.5 * (row[jm] - row[jp]) / d, -0.5, 0.5))
+        return rots[b], p.s + t, float(sc[b, j])
 
-    def _align_one(self, i, S_num, S_den):
-        p = self.particles[i]
-        G = self._padded_ft(p.cube)
-        c_old, w_old = self._contribution(G, p.A, p.s)
-        if self.o.leave_one_out:
-            Rc = self._reference_cube(S_num - c_old, S_den - w_old)
-        else:
-            Rc = self._reference_cube(S_num, S_den)
-        P = G.ravel()[self.k_idx] * self.Wk
-        T = float(self.o.shift_range)
-        # coarse: rotations around the current pose, whole-voxel shifts around the current shift
-        P1 = P * np.exp(2j * np.pi * (self.k @ p.s) / self.N).astype(np.complex64)
-        rots1 = self.rot1 @ p.A
-        sc1 = self._score(P1, Rc, rots1, self.Eshift)
-        absn = np.linalg.norm(p.s + self.shifts, axis=1)
-        sc1[:, absn > T] = -np.inf
-        if not np.isfinite(sc1).any():          # current shift outside the range: recentre
-            sc1 = self._score(P, Rc, rots1, self.Eshift)
-            sc1[:, np.linalg.norm(self.shifts, axis=1) > T] = -np.inf
-            base = np.zeros(3)
-        else:
-            base = p.s
-        b1, j1 = divmod(int(np.argmax(sc1)), sc1.shape[1])
-        t1 = base + self.shifts[j1]
-        # fine: rotations around the best, quarter-voxel shifts around the best
-        P2 = P * np.exp(2j * np.pi * (self.k @ t1) / self.N).astype(np.complex64)
-        rots2 = self.rot2 @ rots1[b1]
-        sc2 = self._score(P2, Rc, rots2, self.Efine)
-        b2, j = divmod(int(np.argmax(sc2)), sc2.shape[1])
-        A_new = rots2[b2]
-        s_new = t1 + self._subvoxel(sc2[b2], j)
-        c_new, w_new = self._contribution(G, A_new, s_new)
-        return i, A_new, s_new, float(sc2[b2, j]), c_new, w_new
-
-    def _initial_sums(self):
-        nq = len(self.q)
-        num = np.zeros(nq, np.complex64)
-        den = np.zeros(nq, np.float32)
+    def average(self):
+        """Plain average of all particles turned back by their poses (no wedge correction)."""
+        N, h = self.N, self.N // 2
+        g = np.arange(N) - h
+        Z, Y, X = np.meshgrid(g, g, g, indexing="ij")
+        xr = np.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=1).astype(np.float64)
+        total = np.zeros(N * N * N, np.float64)
+        n = len(self.particles)
 
         def one(p):
-            return self._contribution(self._padded_ft(p.cube), p.A, p.s)
+            if self.cancelled:
+                return None
+            return _interp_real(p.cube * self.box_mask, xr @ p.A.T + p.s + h)
 
+        done = 0
         with ThreadPoolExecutor(self.threads) as ex:
-            for c, w in ex.map(one, self.particles):
-                num += c
-                den += w
-        return num, den
+            for v in ex.map(one, self.particles):
+                if v is None:
+                    raise Cancelled()
+                total += v
+                done += 1
+                if done % 20 == 0 or done == n:
+                    self.progress("Averaging", done, n)
+        return (total / n).reshape(N, N, N).astype(np.float32)
 
-    def run(self):
+    # --- the loop -------------------------------------------------------------
+
+    def run(self, on_average=None):
+        """Iterate. on_average(iteration, map) is called with the starting average (iteration 0,
+        only when no reference was given) and after every iteration."""
         o = self.o
         t0 = time.time()
-        num, den = self._initial_sums()
-        self.log("Starting average from the STAR poses: %.1f s." % (time.time() - t0))
         n = len(self.particles)
-        self.history = []
-        for it in range(1, int(o.max_iter) + 1):
+        if self.reference is None:
+            ref = self.average()
+            if on_average:
+                on_average(0, ref)
+        else:
+            ref = self.reference
+        for it in range(1, int(o.iterations) + 1):
             ti = time.time()
-            new_num = np.zeros_like(num)
-            new_den = np.zeros_like(den)
-            results = [None] * n
-            done = 0
+            Rc = self._ref_cube(ref)
+            results = []
             with ThreadPoolExecutor(self.threads) as ex:
-                futs = [ex.submit(self._align_one, i, num, den) for i in range(n)]
-                for f in futs:
-                    i, A_new, s_new, score, c_new, w_new = f.result()
-                    results[i] = (A_new, s_new, score)
-                    new_num += c_new
-                    new_den += w_new
-                    done += 1
-                    if done % 25 == 0 or done == n:
-                        self.status("LocalSTA iteration %d: %d/%d particles" % (it, done, n))
+                for k, r in enumerate(ex.map(lambda p: self._align_one(p, Rc), self.particles), 1):
+                    if r is None:
+                        raise Cancelled()
+                    results.append(r)
+                    if k % 10 == 0 or k == n:
+                        self.progress("Iteration %d of %d: aligning" % (it, o.iterations), k, n)
             dang = np.empty(n)
             dsh = np.empty(n)
             for i, (A_new, s_new, score) in enumerate(results):
@@ -476,53 +460,15 @@ class LocalSTA:
                 dang[i] = geo.rotation_angle_deg(p.A, A_new)
                 dsh[i] = float(np.linalg.norm(s_new - p.s))
                 p.A, p.s, p.score = A_new, s_new, score
-            num, den = new_num, new_den
-            ma, ms = float(np.median(dang)), float(np.median(dsh))
-            self.history.append((it, ma, ms, float(np.mean([p.score for p in self.particles]))))
-            self.log("Iteration %d: median change %.2f deg, %.2f voxel (%.1f A); mean score %.4f; %.1f s"
-                     % (it, ma, ms, ms * self.apix, self.history[-1][3], time.time() - ti))
-            if ma < o.converge_angle and ms < o.converge_shift:
-                self.log("Converged.")
-                break
-        self.log("Refinement finished in %.1f s." % (time.time() - t0))
-        return self
+            ref = self.average()
+            self.log("Iteration %d: median change %.2f deg, %.2f voxel (%.1f A); %.1f s"
+                     % (it, float(np.median(dang)), float(np.median(dsh)),
+                        float(np.median(dsh)) * self.apix, time.time() - ti))
+            if on_average:
+                on_average(it, ref)
+        self.log("LocalSTA finished in %.1f s." % (time.time() - t0))
+        return ref
 
-    # --- outputs ------------------------------------------------------------
-
-    def average(self, lowpass=None):
-        """Wedge-weighted average of all particles (no leave-one-out), real space [z, y, x]."""
-        N, h = self.N, self.N // 2
-        g = np.arange(N) - h
-        Z, Y, X = np.meshgrid(g, g, g, indexing="ij")
-        xr = np.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=1).astype(np.float64)
-        kz = np.fft.fftfreq(N) * N
-        kx = np.fft.rfftfreq(N) * N
-        KZ, KY, KX = np.meshgrid(kz, kz, kx, indexing="ij")
-        kq = np.stack([KX.ravel(), KY.ravel(), KZ.ravel()], axis=1)
-        num = np.zeros(KX.shape, np.complex128)
-        den = np.zeros(KX.shape, np.float64)
-
-        def one(p):
-            xt = xr @ p.A.T + p.s + h
-            v = _interp_real(p.cube * self.box_mask, xt).reshape(N, N, N)
-            F = np.fft.rfftn(np.fft.ifftshift(v))
-            kp = kq @ p.A.T
-            w = geo.wedge_mask(kp[:, 0], kp[:, 1], kp[:, 2], self.o.min_tilt, self.o.max_tilt)
-            return F, w.reshape(KX.shape)
-
-        with ThreadPoolExecutor(self.threads) as ex:
-            for F, w in ex.map(one, self.particles):
-                num += F * w
-                den += w
-        avg = np.where(den > 0.5, num / np.maximum(den, 1e-9), 0)
-        if lowpass:
-            kr = N * self.apix / float(lowpass)
-            kn = np.sqrt(KX ** 2 + KY ** 2 + KZ ** 2)
-            f = np.clip(0.5 + 0.5 * np.cos(np.pi * (kn - kr) / 2.0), 0, 1)
-            f[kn <= kr] = 1.0
-            avg = avg * f
-        out = np.fft.fftshift(np.fft.irfftn(avg, s=(N, N, N))).astype(np.float32)
-        return out
 
     def update_star(self):
         """Write the refined poses into the STAR blocks.
