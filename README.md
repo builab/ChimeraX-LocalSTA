@@ -29,7 +29,27 @@ Then restart ChimeraX, or run `toolshed reload installed`.
    - **Particles:** pick an open ArtiaX particle list, or *STAR file...* and browse to one;
    - **Tomogram:** pick the tomogram;
    - **Reference:** pick a map, or leave it at *None* to start from the particles' own average.
-3. Press **Run**. A progress bar shows each step, and **Stop** ends the run.
+3. Check the **pixel sizes** (see below), then press **Run**. A progress bar shows each
+   step, and **Stop** ends the run.
+
+**Pixel sizes.** Choosing the particles and tomogram fills in two values, each showing where
+it came from, and both can be edited:
+
+- **Tomogram voxel size:** from the map.
+- **Particle pixel size:** the pixel size of the particle coordinates. It comes from:
+  - for ArtiaX lists, the list's pixel size. ArtiaX uses 1 Å unless it was set when the
+    list was opened, and the panel notes when that default is in use;
+  - for STAR files, `rlnTomoTiltSeriesPixelSize`, else `rlnImagePixelSize`, else the
+    voxel size;
+  - not needed (the field is greyed out) for RELION 5's centred coordinates in Å.
+
+  **= voxel size** sets it to the tomogram's voxel size, for coordinates picked on this
+  tomogram.
+
+Below them, a live check says how many particles fall inside the tomogram and the range of
+voxels they occupy. It warns if many fall outside, or if they bunch into a small corner,
+which is what a pixel size of 1 Å instead of, say, 14 Å looks like. Edited values are kept
+until you choose different particles or a different tomogram.
 
 **ArtiaX particle lists.** LocalSTA uses the poses exactly as ArtiaX shows them. That works
 for any format ArtiaX opened (RELION, Dynamo, PEET, Artiatomi, ...) and includes particles
@@ -82,7 +102,8 @@ localsta #1 star particles.star reference #2 iterations 2 angStep 4
 | Shift search / `shiftRange` | ±2 voxels | Search radius for the position |
 | Iterations / `iterations` | 3 | |
 | Missing wedge / `wedge`, `minTilt`, `maxTilt` | on, −60…60° | Compare only measured frequencies when aligning (tilt axis along Y) |
-| — / `coordPixelSize` | from the STAR | Pixel size of `rlnCoordinateX/Y/Z`, if the STAR doesn't say |
+| Particle pixel size / `coordPixelSize` | detected | Pixel size of the particle coordinates (STAR files; ArtiaX lists in the panel) |
+| Tomogram voxel size | from the map | Panel only: overrides the tomogram's voxel size |
 
 ## STAR files
 
