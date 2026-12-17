@@ -53,6 +53,52 @@ class Cancelled(Exception):
     pass
 
 
+def detect_coord_pixel(blocks, tomo_apix):
+    """Pixel size of rlnCoordinateX/Y/Z and where it came from: (value, source).
+    value is None for RELION 5 centred coordinates (already in Angstrom). Order: RELION 4's
+    rlnTomoTiltSeriesPixelSize, rlnImagePixelSize (per particle or in the optics table),
+    else the tomogram's voxel size."""
+    pb = find_particle_block(blocks)
+    if pb.has("rlnCenteredCoordinateXAngst"):
+        return None, "coordinates in Angstrom (rlnCenteredCoordinate)"
+    v = optics_value(blocks, "rlnTomoTiltSeriesPixelSize")
+    if v is not None:
+        return float(v), "rlnTomoTiltSeriesPixelSize"
+    if pb.has("rlnImagePixelSize") and pb.rows:
+        return float(pb.get("rlnImagePixelSize")[0]), "rlnImagePixelSize"
+    v = optics_value(blocks, "rlnImagePixelSize")
+    if v is not None:
+        return float(v), "rlnImagePixelSize (optics)"
+    return float(tomo_apix), "not in the STAR; tomogram voxel size assumed"
+
+
+def star_voxels(blocks, tomo_shape_zyx, voxel_size, pixel_size, tomo_name=None):
+    """Voxel positions of a STAR table's particles in the tomogram, and its size (x, y, z)."""
+    opts = Options(coord_apix=pixel_size, tomo_name=tomo_name)
+    res = _particle_geometry(blocks, tomo_shape_zyx, float(voxel_size), opts, lambda m: None)
+    dims = np.array(tomo_shape_zyx[::-1], float)
+    return res[5] / float(voxel_size) + dims / 2.0, dims
+
+
+def placement_report(vox, dims):
+    """(text, ok): how many particles fall inside the tomogram and where they sit."""
+    n = len(vox)
+    if not n:
+        return "no particles", False
+    inside = np.all((vox >= 0) & (vox <= dims - 1), axis=1)
+    lo, hi = vox.min(axis=0), vox.max(axis=0)
+    span = "x %.0f-%.0f, y %.0f-%.0f, z %.0f-%.0f of %d x %d x %d voxels" % (
+        lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], dims[0], dims[1], dims[2])
+    frac = (hi - lo) / np.maximum(dims, 1)
+    bunched = n >= 10 and frac[0] < 0.1 and frac[1] < 0.1
+    ok = inside.mean() >= 0.9 and not bunched
+    text = "%d of %d particles inside the tomogram; %s" % (inside.sum(), n, span)
+    if not ok:
+        text += (". They bunch into a small corner: check the pixel sizes." if bunched else
+                 ". Check the pixel sizes.")
+    return text, ok
+
+
 def lowpass_map(vol, apix, res, edge=2.0):
     """Low-pass a cubic map to `res` Angstrom with a soft cosine edge `edge` Fourier voxels wide.
     Does nothing if res is None/0 or finer than Nyquist."""
@@ -193,21 +239,11 @@ def _particle_geometry(blocks, tomo_shape_zyx, apix, opts, log):
         log("Coordinates: rlnCenteredCoordinate*Angst (Angstrom from the tomogram centre).")
         coord_apix = np.full(n, apix)
     else:
-        # pixel size of rlnCoordinateX/Y/Z: the option, else RELION 4's tilt-series pixel
-        # size, else rlnImagePixelSize (per particle, as in simple STAR files), else the
-        # tomogram's voxel size
-        v = optics_value(blocks, "rlnTomoTiltSeriesPixelSize")
         if opts.coord_apix:
             coord_apix, src = np.full(n, float(opts.coord_apix)), "coordPixelSize"
-        elif v is not None:
-            coord_apix, src = np.full(n, float(v)), "rlnTomoTiltSeriesPixelSize"
-        elif pb.has("rlnImagePixelSize"):
-            coord_apix, src = col("rlnImagePixelSize"), "rlnImagePixelSize"
-        elif optics_value(blocks, "rlnImagePixelSize") is not None:
-            coord_apix = np.full(n, float(optics_value(blocks, "rlnImagePixelSize")))
-            src = "rlnImagePixelSize (optics)"
         else:
-            coord_apix, src = np.full(n, apix), "the tomogram's voxel size"
+            v, src = detect_coord_pixel(blocks, apix)
+            coord_apix = col("rlnImagePixelSize") if src == "rlnImagePixelSize" else np.full(n, v)
         px = np.stack([col("rlnCoordinate%s" % a) for a in "XYZ"], axis=1)
         c = px * coord_apix[:, None] - dims_xyz * apix / 2.0
         log("Coordinates: rlnCoordinateX/Y/Z in pixels of %s A (from %s); tomogram %.4g A/voxel."

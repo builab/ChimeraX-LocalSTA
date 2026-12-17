@@ -32,7 +32,8 @@ class Job:
     main thread through session.ui.thread_safe."""
 
     def __init__(self, session, volume, star_path, options, reference=None, folder=None,
-                 on_progress=None, on_finish=None, particle_list=None, displayed_only=True):
+                 on_progress=None, on_finish=None, particle_list=None, displayed_only=True,
+                 voxel_size=None, pixel_size=None):
         """Particles come from star_path, or, if particle_list is given, from that ArtiaX
         particle list (star_path may then be None)."""
         self.session = session
@@ -40,6 +41,8 @@ class Job:
         self.star_path = star_path
         self.particle_list = particle_list
         self.displayed_only = displayed_only
+        self.voxel_size = voxel_size          # override of the tomogram's voxel size (A)
+        self.pixel_size = pixel_size          # pixel size of the particle coordinates (A)
         self.options = options
         self.reference = reference
         self.folder = folder or output_folder(volume, star_path)
@@ -57,10 +60,15 @@ class Job:
     def start(self):
         from . import star as starmod
         v = self.volume
+        import copy
         step = tuple(float(s) for s in v.data.step)
-        if max(step) - min(step) > 1e-3 * max(step):
-            raise ValueError("The tomogram's voxels are not cubic (%g, %g, %g)." % step)
-        self._apix = step[0]
+        if self.voxel_size:
+            self._apix = float(self.voxel_size)
+        else:
+            if max(step) - min(step) > 1e-3 * max(step):
+                raise ValueError("The tomogram's voxels are not cubic (%g, %g, %g)." % step)
+            self._apix = step[0]
+        self.options = copy.copy(self.options)
         self._data = v.full_matrix()
         self._ref = None
         if self.reference is not None:
@@ -69,11 +77,15 @@ class Job:
         if self.particle_list is not None:
             from . import artiax_source
             self._blocks = artiax_source.blocks_from_particle_list(
-                self.particle_list, v, self.prefix, self.displayed_only)
+                self.particle_list, v, self.prefix, self.displayed_only,
+                pixel_size=self.pixel_size, voxel_size=self._apix)
+            self.options.coord_apix = self._apix        # the table is in tomogram voxels
             self._log("LocalSTA: %d particles from ArtiaX list #%s %s"
                       % (len(self._blocks[0].rows), self.particle_list.id_string, self.particle_list.name))
         else:
             self._blocks = starmod.read_star(self.star_path)
+            if self.pixel_size:
+                self.options.coord_apix = float(self.pixel_size)
         if getattr(self.session.ui, "is_gui", False):
             self.thread = threading.Thread(target=self._work, daemon=True)
             self.thread.start()

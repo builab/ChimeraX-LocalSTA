@@ -106,7 +106,8 @@ class FakeVolume(Volume):
         self.name = os.path.basename(path)
         self.id_string = str(mid)
         self.display = True
-        self.data = types.SimpleNamespace(step=(a, a, a), path=path,
+        self.data = types.SimpleNamespace(step=(a, a, a), path=path, origin=(0.0, 0.0, 0.0),
+                                          size=self._m.shape[::-1],
                                           xyz_to_ijk=lambda xyz, a=a: np.asarray(xyz) / a)
         self.scene_position = Place()
 
@@ -115,24 +116,31 @@ class FakeVolume(Volume):
 
 
 class FakeParticle:
-    def __init__(self, T):
-        self.T = T
+    """Stand-in for an ArtiaX Particle: raw pixel positions and shifts, and a rotation."""
 
-    def full_transform(self):
-        return self.T
+    def __init__(self, pos_px, rot):
+        self.v = {"pos_x": pos_px[0], "pos_y": pos_px[1], "pos_z": pos_px[2],
+                  "shift_x": 0.0, "shift_y": 0.0, "shift_z": 0.0}
+        self.rotation = Place(np.hstack([rot, np.zeros((3, 1))]))
+
+    def __getitem__(self, k):
+        return self.v[k]
+
+    def attributes(self):
+        return list(self.v)
 
 
 class FakeParticleList:
-    """Stand-in for an ArtiaX ParticleList."""
+    """Stand-in for an ArtiaX ParticleList (pixel size left at ArtiaX's default of 1)."""
 
-    def __init__(self, transforms, mid, displayed=None):
+    def __init__(self, pos_px, rots, mid, displayed=None, pixelsize=1.0):
         self.name, self.id_string, self.deleted = "particles.star", str(mid), False
-        parts = [("id%d" % i, FakeParticle(T)) for i, T in enumerate(transforms)]
-        self.data = types.SimpleNamespace(get_all_transforms=lambda: None, __iter__=None)
+        parts = [("id%d" % i, FakeParticle(p, r)) for i, (p, r) in enumerate(zip(pos_px, rots))]
         self.data = FakeData(parts)
         self.particle_ids = [p[0] for p in parts]
         self.size = len(parts)
         self.displayed_particles = displayed
+        self.origin_pixelsize = self.translation_pixelsize = pixelsize
         self.scene_position = Place()
 
 
@@ -226,6 +234,10 @@ def main():
     t.star_edit.setText(os.path.join(d, "particles.star"))
     t.tomo_menu.setCurrentIndex(t.tomo_menu.findData(tomo))
     print(t.out_label.text())
+    t.particles_menu.setCurrentIndex(t.particles_menu.findData(t._STAR))
+    t._detect_sizes()
+    print("STAR detection: voxel %.4g A, pixel field enabled %s (%s); %s"
+          % (t.voxel_spin.value(), t.pixel_spin.isEnabled(), t.pixel_src.text(), t.check_label.text()))
 
     # 1. no reference, 2 iterations
     t.iterations.setValue(2)
@@ -264,10 +276,9 @@ def main():
     a = tomo.data.step[0]
     dims = np.array(tomo.full_matrix().shape[::-1], float)
     vox = pos_c / a + dims / 2.0
-    T = [Place(np.hstack([A[i], (vox[i] * a)[:, None]])) for i in range(len(vox))]
-    shown = np.ones(len(T), bool)
+    shown = np.ones(len(vox), bool)
     shown[:10] = False
-    pl = FakeParticleList(T, len(session._models) + 1, displayed=shown)
+    pl = FakeParticleList(vox, A, len(session._models) + 1, displayed=shown)
     move = Place(np.hstack([geo.axis_angle_matrices([[10, -20, 30]])[0], [[50.0], [-30.0], [12.0]]]))
     pl.scene_position = move
     tomo.scene_position = move
@@ -279,6 +290,13 @@ def main():
     t.iterations.setValue(2)
     print("STAR row visible:", t.star_row.isVisibleTo(t.tool_window.ui_area),
           "| displayed-only visible:", t.displayed_only.isVisibleTo(t.tool_window.ui_area))
+    print("detected: voxel %.4g A (%s), particle pixel %.4g A (%s)"
+          % (t.voxel_spin.value(), t.voxel_src.text(), t.pixel_spin.value(), t.pixel_src.text()))
+    print("check before fix:", t.check_label.text())
+    t.use_voxel.click()
+    print("check after '= voxel size':", t.check_label.text(), "| pixel %.4g A" % t.pixel_spin.value())
+    session.add(os.path.join(src, "truth.mrc"))        # a new model must not reset the edit
+    print("pixel size after another model opened: %.4g A" % t.pixel_spin.value())
     t._run()
     pump(t.job, app)
     print("run 5 (ArtiaX list): %s" % t.status.text())

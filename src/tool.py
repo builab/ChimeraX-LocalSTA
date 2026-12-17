@@ -53,6 +53,39 @@ class LocalSTATool(ToolInstance):
         f.addRow("", self.displayed_only)
         self.tomo_menu = QComboBox()
         f.addRow("Tomogram", self.tomo_menu)
+
+        def size_row(spin, label, button=None):
+            w = QWidget()
+            hh = QHBoxLayout(w)
+            hh.setContentsMargins(0, 0, 0, 0)
+            hh.addWidget(spin)
+            if button is not None:
+                hh.addWidget(button)
+            hh.addWidget(label, 1)
+            return w
+
+        def apix_spin():
+            w = QDoubleSpinBox()
+            w.setDecimals(4)
+            w.setRange(0.0001, 10000.0)
+            w.setSingleStep(0.1)
+            w.setSuffix(" A")
+            w.setKeyboardTracking(False)
+            return w
+
+        self.voxel_spin = apix_spin()
+        self.voxel_src = QLabel("")
+        f.addRow("Tomogram voxel size", size_row(self.voxel_spin, self.voxel_src))
+        self.pixel_spin = apix_spin()
+        self.pixel_src = QLabel("")
+        self.pixel_src.setWordWrap(True)
+        self.use_voxel = QPushButton("= voxel size")
+        self.use_voxel.setToolTip("Particle coordinates are in pixels of this tomogram")
+        self.use_voxel.clicked.connect(lambda: self.pixel_spin.setValue(self.voxel_spin.value()))
+        f.addRow("Particle pixel size", size_row(self.pixel_spin, self.pixel_src, self.use_voxel))
+        self.check_label = QLabel("")
+        self.check_label.setWordWrap(True)
+        f.addRow("", self.check_label)
         self.ref_menu = QComboBox()
         f.addRow("Reference", self.ref_menu)
         self.tomo_name = QLineEdit()
@@ -138,8 +171,14 @@ class LocalSTATool(ToolInstance):
         lay.addWidget(self.status)
         lay.addStretch(1)
         self.tomo_menu.currentIndexChanged.connect(self._update_output_label)
+        self.tomo_menu.currentIndexChanged.connect(self._detect_sizes)
         self.star_edit.textChanged.connect(self._update_output_label)
+        self.star_edit.editingFinished.connect(self._detect_sizes)
         self.particles_menu.currentIndexChanged.connect(self._source_changed)
+        self.voxel_spin.valueChanged.connect(self._recount)
+        self.pixel_spin.valueChanged.connect(self._recount)
+        self.displayed_only.toggled.connect(self._recount)
+        self.tomo_name.editingFinished.connect(self._recount)
 
     # --- volume menus ---------------------------------------------------------
 
@@ -174,6 +213,103 @@ class LocalSTATool(ToolInstance):
             self.star_label.setVisible(from_file)
         self.displayed_only.setVisible(not from_file)
         self._update_output_label()
+        self._detect_sizes()
+
+    # --- pixel sizes ------------------------------------------------------------
+
+    def _star_blocks(self, path):
+        from . import star as starmod
+        try:
+            key = (path, os.path.getmtime(path))
+        except OSError:
+            return None
+        if getattr(self, "_star_cache", (None,))[0] != key:
+            try:
+                self._star_cache = (key, starmod.read_star(path))
+            except Exception:
+                self._star_cache = (key, None)
+        return self._star_cache[1]
+
+    def _set_spin(self, spin, value):
+        spin.blockSignals(True)
+        spin.setValue(value)
+        spin.blockSignals(False)
+
+    def _detect_sizes(self, *args):
+        """Fill in the detected voxel and pixel sizes for the chosen tomogram and particles."""
+        from . import artiax_source, core
+        vol = self.tomo_menu.currentData()
+        src = self.particles_menu.currentData()
+        if vol is None:
+            self.voxel_src.setText("")
+            self.check_label.setText("")
+            return
+        # only re-detect when the choice changed, so edited values survive new models
+        # (e.g. averages) being opened
+        key = (id(vol), id(src), self.star_edit.text().strip() if src == self._STAR else None)
+        if key == getattr(self, "_detected_for", None):
+            self._recount()
+            return
+        self._detected_for = key
+        V = float(vol.data.step[0])
+        self._set_spin(self.voxel_spin, V)
+        self.voxel_src.setText("from the map")
+        self.pixel_spin.setEnabled(True)
+        self.use_voxel.setEnabled(True)
+        if src is None:
+            self.pixel_src.setText("")
+        elif src != self._STAR:
+            P = artiax_source.list_pixel_size(src)
+            self._set_spin(self.pixel_spin, P if P else V)
+            note = "from the ArtiaX list"
+            if P is not None and abs(P - 1.0) < 1e-9 and abs(V - 1.0) > 1e-6:
+                note += " (ArtiaX's default of 1 A: probably not set)"
+            self.pixel_src.setText(note)
+        else:
+            blocks = self._star_blocks(self.star_edit.text().strip())
+            if blocks is None:
+                self.pixel_src.setText("choose a STAR file")
+            else:
+                try:
+                    P, how = core.detect_coord_pixel(blocks, V)
+                except Exception as e:
+                    P, how = V, "could not read the STAR: %s" % e
+                if P is None:
+                    self.pixel_spin.setEnabled(False)
+                    self.use_voxel.setEnabled(False)
+                else:
+                    self._set_spin(self.pixel_spin, P)
+                plain = P is None or how.startswith(("not", "could"))
+                self.pixel_src.setText(how if plain else "from " + how)
+        self._recount()
+
+    def _recount(self, *args):
+        """Show how many particles fall inside the tomogram with the current sizes."""
+        from . import artiax_source, core
+        vol = self.tomo_menu.currentData()
+        src = self.particles_menu.currentData()
+        if vol is None or src is None:
+            return
+        V, P = self.voxel_spin.value(), self.pixel_spin.value()
+        try:
+            if src != self._STAR:
+                vox, dims = artiax_source.particle_voxels(src, vol, P, V, self.displayed_only.isChecked())
+            else:
+                blocks = self._star_blocks(self.star_edit.text().strip())
+                if blocks is None:
+                    self.check_label.setText("")
+                    return
+                shape = tuple(int(x) for x in vol.data.size)[::-1]
+                vox, dims = core.star_voxels(blocks, shape, V,
+                                             P if self.pixel_spin.isEnabled() else None,
+                                             self.tomo_name.text().strip() or None)
+        except Exception as e:
+            self.check_label.setText(str(e))
+            self.check_label.setStyleSheet("color: #b35c00")
+            return
+        text, ok = core.placement_report(vox, dims)
+        self.check_label.setText(text)
+        self.check_label.setStyleSheet("color: %s" % ("#2e7d32" if ok else "#b35c00"))
 
     def _fill_volume_menus(self):
         self._fill_particles_menu()
@@ -192,6 +328,7 @@ class LocalSTATool(ToolInstance):
                 menu.setCurrentIndex(idx)
             menu.blockSignals(False)
         self._update_output_label()
+        self._detect_sizes()
 
     def _update_output_label(self, *args):
         from . import runner
@@ -257,9 +394,16 @@ class LocalSTATool(ToolInstance):
             self.job = runner.Job(self.session, vol, star, self._options(), reference=ref,
                                   on_progress=self._progress, on_finish=self._finished,
                                   particle_list=plist,
-                                  displayed_only=self.displayed_only.isChecked()).start()
+                                  displayed_only=self.displayed_only.isChecked(),
+                                  voxel_size=self._voxel_override(vol),
+                                  pixel_size=self.pixel_spin.value() if self.pixel_spin.isEnabled()
+                                  else None).start()
         except Exception as e:
             self._finished(False, "Error: %s" % e)
+
+    def _voxel_override(self, vol):
+        V = self.voxel_spin.value()
+        return None if abs(V - float(vol.data.step[0])) < 1e-6 * max(V, 1.0) else V
 
     def _stop(self):
         if self.job:
