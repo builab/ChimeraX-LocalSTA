@@ -31,6 +31,7 @@ class Options:
         self.bin = 1                 # integer binning of the tomogram
         self.diameter = None         # particle diameter (A); default 70% of the box
         self.lowpass = 40.0          # alignment low-pass (A)
+        self.avg_lowpass = 30.0      # low-pass of the saved averages (A); None or 0: unfiltered
         self.ang_range = 12.0        # search radius around each orientation (deg)
         self.ang_step = 3.0          # angular step (deg)
         self.shift_range = 2.0       # shift search radius (voxels after binning)
@@ -50,6 +51,22 @@ class Options:
 
 class Cancelled(Exception):
     pass
+
+
+def lowpass_map(vol, apix, res, edge=2.0):
+    """Low-pass a cubic map to `res` Angstrom with a soft cosine edge `edge` Fourier voxels wide.
+    Does nothing if res is None/0 or finer than Nyquist."""
+    if not res or res <= 2.0 * apix:
+        return vol
+    n = vol.shape[0]
+    kz = np.fft.fftfreq(n) * n
+    kx = np.fft.rfftfreq(n) * n
+    kn = np.sqrt(kz[:, None, None] ** 2 + kz[None, :, None] ** 2 + kx[None, None, :] ** 2)
+    kr = n * apix / float(res)
+    f = np.clip(0.5 + 0.5 * np.cos(np.pi * (kn - kr) / edge), 0.0, 1.0)
+    f[kn <= kr] = 1.0
+    f[kn >= kr + edge] = 0.0
+    return np.fft.irfftn(np.fft.rfftn(vol) * f, s=vol.shape).astype(np.float32)
 
 
 def next_output_number(folder, prefix):

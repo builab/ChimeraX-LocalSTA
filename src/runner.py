@@ -122,13 +122,16 @@ class Job:
         from . import core, mrcio, star as starmod
         n = core.next_output_number(self.folder, self.prefix)
         stem = os.path.join(self.folder, "%s_ave%03d" % (self.prefix, n))
-        mrcio.write_mrc(stem + ".mrc", avg, self.engine.apix)
+        lp = self.options.avg_lowpass
+        mrcio.write_mrc(stem + ".mrc", core.lowpass_map(avg, self.engine.apix, lp), self.engine.apix)
         files = [stem + ".mrc"]
         if iteration > 0:
             starmod.write_star(stem + ".star", self.engine.update_star())
             files.append(stem + ".star")
         self.written.extend(files)
         label = "starting average (STAR poses)" if iteration == 0 else "iteration %d" % iteration
+        if lp and lp > 2.0 * self.engine.apix:
+            label += ", low-pass %g A" % lp
         self._main(self._open, stem + ".mrc", label)
 
     def _work(self):

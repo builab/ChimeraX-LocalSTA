@@ -13,7 +13,8 @@ from chimerax.map import MapArg
 
 def localsta(session, volume, star=None, particles=None, displayed_only=True, reference=None,
              tomo_name=None, box=48, bin=1,
-             diameter=None, lowpass=40.0, ang_range=12.0, ang_step=3.0, shift_range=2.0,
+             diameter=None, lowpass=40.0, avg_lowpass=30.0, ang_range=12.0, ang_step=3.0,
+             shift_range=2.0,
              iterations=3, wedge=True, min_tilt=-60.0, max_tilt=60.0, coord_pixel_size=None,
              threads=0):
     """Quick local subtomogram averaging; writes <tomogram>_aveNNN.mrc (+ .star)."""
@@ -28,7 +29,8 @@ def localsta(session, volume, star=None, particles=None, displayed_only=True, re
                             "#%s %s" % (p.id_string, p.name) for p in lists) if lists else ""))
     if reference is volume:
         raise UserError("The reference cannot be the tomogram itself.")
-    opts = core.Options(box=box, bin=bin, diameter=diameter, lowpass=lowpass, ang_range=ang_range,
+    opts = core.Options(box=box, bin=bin, diameter=diameter, lowpass=lowpass,
+                        avg_lowpass=avg_lowpass, ang_range=ang_range,
                         ang_step=ang_step, shift_range=shift_range, iterations=iterations,
                         wedge=wedge, min_tilt=min_tilt, max_tilt=max_tilt, tomo_name=tomo_name,
                         coord_apix=coord_pixel_size, threads=threads)
@@ -61,6 +63,7 @@ localsta_desc = CmdDesc(
              ("bin", IntArg),
              ("diameter", FloatArg),
              ("lowpass", FloatArg),
+             ("avg_lowpass", FloatArg),
              ("ang_range", FloatArg),
              ("ang_step", FloatArg),
              ("shift_range", FloatArg),

@@ -91,6 +91,14 @@ class LocalSTATool(ToolInstance):
         f.addRow("Angular step", self.ang_step)
         f.addRow("Shift search +-", self.shift_range)
         f.addRow("Iterations", self.iterations)
+        self.avg_filter = QComboBox()
+        self.avg_filter.setEditable(True)
+        for t in ("None", "20", "25", "30", "35", "40", "50", "60"):
+            self.avg_filter.addItem(t)
+        self.avg_filter.setCurrentText("30")
+        self.avg_filter.setToolTip("Low-pass (A) applied to the saved averages; "
+                                   "type another value, or None for unfiltered")
+        f.addRow("Average filter (A)", self.avg_filter)
         wrow = QWidget()
         h = QHBoxLayout(wrow)
         h.setContentsMargins(0, 0, 0, 0)
@@ -216,7 +224,14 @@ class LocalSTATool(ToolInstance):
                             shift_range=self.shift_range.value(), iterations=self.iterations.value(),
                             wedge=self.wedge.isChecked(), min_tilt=self.min_tilt.value(),
                             max_tilt=self.max_tilt.value(),
-                            tomo_name=self.tomo_name.text().strip() or None)
+                            tomo_name=self.tomo_name.text().strip() or None,
+                            avg_lowpass=self._avg_filter_value())
+
+    def _avg_filter_value(self):
+        import re
+        m = re.search(r"\d+(\.\d*)?", self.avg_filter.currentText())
+        v = float(m.group(0)) if m else 0.0   # None, empty or unreadable: unfiltered
+        return v if v > 0 else 0.0
 
     def _run(self):
         from . import runner
