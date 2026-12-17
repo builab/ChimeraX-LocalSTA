@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools", "ChimeraX-BundleBuilder"]
+build-backend = "chimerax.bundle_builder.cx_pep517"
+
+[project]
+# Shown on the ChimeraX Toolshed as "LocalSTA"
+name = "ChimeraX-LocalSTA"
+version = "0.1.0"
+license = { text = "MIT" }
+authors = [{ name = "LocalSTA authors" }]
+description = "Light local subtomogram refinement and averaging from a STAR file and one tomogram"
+dependencies = ["ChimeraX-Core >=1.6"]
+dynamic = ["classifiers", "requires-python"]
+
+[project.readme]
+content-type = "text"
+text = """LocalSTA refines particle orientations and positions locally, starting from a STAR file
+(RELION 4/5, Warp or a simple one-block file), against the average of the particles themselves, in one tomogram.
+No external reference and no half-maps: meant for quick looks at tens to a few hundred
+particles at 30-40 A, on a laptop CPU.
+
+Command:  localsta #1 star particles.star [box 64] [lowpass 35] [minTilt -60] [maxTilt 60] ...
+Writes <star>_localsta_average.mrc and <star>_localsta.star and opens the average."""
+
+[project.urls]
+Home = "https://www.rbvi.ucsf.edu/chimerax/"
+
+[tool.chimerax]
+module-name-override = "localsta"
+min-session-version = 1
+max-session-version = 1
+categories = ["Volume Data"]
+classifiers = ["Development Status :: 3 - Alpha"]
+
+[tool.chimerax.command.localsta]
+category = "Volume Data"
+description = "Local subtomogram refinement from a STAR file and one tomogram"
