@@ -302,6 +302,30 @@ def main():
     pump(t.job, app)
     print("stopped ->", t.status.text())
 
+    # symmetry
+    t.sym.setCurrentText("C3")
+    print("C3: name %s; helical fields shown %s" % (t.name_edit.text(), t.rise.isVisible()))
+    t.wedge_average.setChecked(True)
+    print("C3 + missing wedge compensation ->", run())
+    t.wedge_average.setChecked(False)
+    t.sym.setCurrentText("Helical")
+    t.rise.setValue(40.0)
+    t.twist.setValue(-22.5)
+    t.hpoint.setCurrentText("C2")
+    print("helical: name %s; helical fields shown %s; central Z %g%%" % (
+        t.name_edit.text(), t.rise.isVisible(), t.central.value()))
+    print("helical ->", run())
+    w = t.tool_window.ui_area
+    w.resize(w.sizeHint())
+    app.processEvents()
+    w.grab().save(os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel_helical.png"))
+    print("helical panel %d x %d px" % (w.width(), w.height()))
+    t.sym.setCurrentText("X5")
+    t._run()
+    print("bad symmetry ->", t.status.text())
+    t.sym.setCurrentText("C1")
+    print("back to C1: name", t.name_edit.text())
+
     # STAR file input
     t.particles_menu.setCurrentIndex(t.particles_menu.findData(t._STAR))
     t.star_edit.setText(os.path.join(d, "particles.star"))
@@ -348,7 +372,8 @@ def main():
     w.resize(w.sizeHint())
     app.processEvents()
     w.grab().save(os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel.png"))
-    print("panel size %d x %d px, saved panel.png" % (w.width(), w.height()))
+    print("panel size %d x %d px, saved panel.png; minimum %d x %d" % (
+        w.width(), w.height(), w.minimumSizeHint().width(), w.minimumSizeHint().height()))
     t.delete()
 
 

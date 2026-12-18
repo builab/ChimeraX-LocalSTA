@@ -34,15 +34,21 @@ class Options:
         self.lowpass = 40.0          # alignment low-pass (A)
         self.avg_lowpass = 30.0      # low-pass of the saved averages (A); None or 0: unfiltered
         self.ang_range = 12.0        # search radius around each orientation (deg)
-        self.ang_step = 3.0          # angular step (deg)
+        self.ang_step = 4.0          # angular step (deg)
         self.shift_range = 2.0       # shift search radius (voxels after binning)
-        self.iterations = 3
+        self.iterations = 2
         self.wedge = True            # compare only measured frequencies when aligning
         self.min_tilt = -60.0
         self.max_tilt = 60.0
         self.tomo_name = None        # rlnTomoName to use if the STAR holds several
         self.coord_apix = None       # pixel size of rlnCoordinateX/Y/Z and rlnOriginX/Y/Z
         self.threads = 0             # 0: all cores
+        self.symmetry = "C1"         # Cn, Dn, T, O, I (I1-I4) or "helical"
+        self.helical_rise = None     # A
+        self.helical_twist = None    # deg
+        self.helical_central = 0.5   # fraction of the box along Z used for helical symmetry
+        self.helical_point = "C1"    # Cn around the helix axis
+        self.wedge_average = False   # missing-wedge-weighted averages for the written maps
         for k, v in kw.items():
             if not hasattr(self, k):
                 raise TypeError("unknown option %r" % k)
@@ -170,9 +176,20 @@ def _interp_complex(cube, coords, half):
     return out.reshape(coords.shape[:-1])
 
 
+try:                                    # ChimeraX ships scipy; its C interpolation is faster
+    from scipy.ndimage import map_coordinates as _map_coordinates
+except ImportError:                     # pragma: no cover
+    _map_coordinates = None
+
+
 def _interp_real(vol, coords):
     """Trilinear interpolation of a real volume [z, y, x] at coords (..., 3) (x, y, z) voxels;
     zero outside."""
+    if _map_coordinates is not None and vol.dtype in (np.float32, np.float64):
+        c = coords.reshape(-1, 3)
+        out = _map_coordinates(vol, c[:, ::-1].T, order=1, mode="grid-constant", cval=0.0,
+                               prefilter=False, output=np.float32)
+        return out.reshape(coords.shape[:-1])
     nz, ny, nx = vol.shape
     c = coords.reshape(-1, 3)
     f = np.floor(c).astype(np.int64)
@@ -378,14 +395,20 @@ class LocalSTA:
             F = np.fft.fftn(np.fft.ifftshift(p.cube * self.mask)).ravel()
             p.P = (F[self.k_flat] * self.Wk).astype(np.complex64)
 
+        from .symmetry import Symmetry
+        self.sym = Symmetry(o.symmetry, o.helical_rise, o.helical_twist, o.helical_central,
+                            o.helical_point)
+
         self.reference = None
         if reference is not None:
             self.reference = self._resample(*reference)
         log("LocalSTA: %d particles, box %d at %.4g A/voxel (bin %d), mask %.0f A, low-pass %.0f A, "
-            "%d rotations (+-%g deg, %g deg steps), shifts +-%g voxel, missing wedge %s; reference: %s. "
+            "%d rotations (+-%g deg, %g deg steps), shifts +-%g voxel, missing wedge %s; symmetry %s; "
+            "reference: %s. "
             "Setup %.1f s." % (len(self.particles), N, self.apix, self.b, 2 * self.mask_radius * self.apix,
                                N * self.apix / self.kr, len(self.rots), o.ang_range, o.ang_step, T,
                                ("%g..%g deg" % (o.min_tilt, o.max_tilt)) if o.wedge else "ignored",
+                               self.sym.describe(),
                                "given map" if reference is not None else "average at the STAR poses",
                                time.time() - t0))
 
@@ -459,8 +482,14 @@ class LocalSTA:
                 t[ax] += float(np.clip(0.5 * (row[jm] - row[jp]) / d, -0.5, 0.5))
         return rots[b], p.s + t, float(sc[b, j])
 
+    # Fourier components measured by fewer than this fraction of the particles are divided by
+    # that fraction rather than their own count, so that a few noisy measurements are not
+    # blown up to full strength.
+    WEDGE_FLOOR = 0.3
+
     def average(self):
-        """Plain average of all particles turned back by their poses (no wedge correction)."""
+        """Plain average of all particles turned back by their poses (no wedge correction),
+        with the symmetry imposed."""
         N, h = self.N, self.N // 2
         g = np.arange(N) - h
         Z, Y, X = np.meshgrid(g, g, g, indexing="ij")
@@ -482,7 +511,62 @@ class LocalSTA:
                 done += 1
                 if done % 20 == 0 or done == n:
                     self.progress("Averaging", done, n)
-        return (total / n).reshape(N, N, N).astype(np.float32)
+        avg = (total / n).reshape(N, N, N).astype(np.float32)
+        return self.sym.apply(avg, self.apix)
+
+    def weighted_average(self, floor=None):
+        """Missing-wedge-weighted average: each Fourier component is divided by the number of
+        particles that measured it. Point-group symmetry is applied by symmetry expansion
+        (each particle counted once per symmetry copy, so the copies fill each other's
+        wedges); helical symmetry is imposed on the result."""
+        N, h = self.N, self.N // 2
+        g = np.arange(N) - h
+        Z, Y, X = np.meshgrid(g, g, g, indexing="ij")
+        xr = np.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=1).astype(np.float64)
+        kz = np.fft.fftfreq(N) * N
+        kx = np.fft.rfftfreq(N) * N
+        KZ, KY, KX = np.meshgrid(kz, kz, kx, indexing="ij")
+        kq = np.stack([KX.ravel(), KY.ravel(), KZ.ravel()], axis=1)
+        num = np.zeros(KX.shape, np.complex128)
+        den = np.zeros(KX.shape, np.float64)
+        ops = self.sym.ops
+        o = self.o
+        n = len(self.particles)
+
+        def one(p):
+            if self.cancelled:
+                return None
+            nm = np.zeros(KX.shape, np.complex128)
+            dn = np.zeros(KX.shape, np.float64)
+            cube = p.cube * self.box_mask
+            for R in ops:
+                A = p.A @ R.T
+                v = _interp_real(cube, xr @ A.T + p.s + h).reshape(N, N, N)
+                F = np.fft.rfftn(np.fft.ifftshift(v))
+                kp = kq @ A.T
+                w = geo.wedge_mask(kp[:, 0], kp[:, 1], kp[:, 2], o.min_tilt, o.max_tilt).reshape(KX.shape)
+                nm += F * w
+                dn += w
+            return nm, dn
+
+        done = 0
+        with ThreadPoolExecutor(self.threads) as ex:
+            for r in ex.map(one, self.particles):
+                if r is None:
+                    raise Cancelled()
+                num += r[0]
+                den += r[1]
+                done += 1
+                if done % 10 == 0 or done == n:
+                    self.progress("Missing-wedge-weighted average", done, n)
+        if floor is None:
+            floor = self.WEDGE_FLOOR
+        avg = num / np.maximum(den, max(1.0, floor * n * len(ops)))
+        out = np.fft.fftshift(np.fft.irfftn(avg, s=(N, N, N))).astype(np.float32)
+        if self.sym.helical:
+            from .symmetry import helical_symmetrize
+            out = helical_symmetrize(out, self.apix, self.sym.rise, self.sym.twist, self.sym.central)
+        return out
 
     # --- the loop -------------------------------------------------------------
 
@@ -497,7 +581,7 @@ class LocalSTA:
             if on_average:
                 on_average(0, ref)
         else:
-            ref = self.reference
+            ref = self.sym.apply(self.reference, self.apix)
         for it in range(1, int(o.iterations) + 1):
             ti = time.time()
             Rc = self._ref_cube(ref)

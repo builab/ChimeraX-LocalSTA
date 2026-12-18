@@ -9,8 +9,9 @@ another group, Run, and compare the averages.
 
 - **Reference:** a map you choose, or, by default, the plain average of the particles at
   their current poses.
-- **Quick by design:** plain averages (no missing-wedge correction), no half-maps, ±12°
-  search in 3° steps, 3 iterations.
+- **Quick by design:** plain averages, no half-maps, ±12° search in 4° steps, 2 iterations.
+- **Symmetry:** point groups (Cn, Dn, T, O, I, in RELION's axes) or helical symmetry,
+  imposed on every average. Optional missing-wedge-compensated average for the written map.
 - **Light:** numpy only, CPU only. Runs in the background, so ChimeraX stays usable.
 
 ![LocalSTA panel](tests/panel.png)
@@ -81,6 +82,8 @@ The same from the command line:
 localsta #1 particles #3 selectedOnly true            # selected particles of ArtiaX list #3
 localsta #1 particles #3 name outer_A keepIterations true
 localsta #1 star particles.star reference #2 iterations 2 angStep 4
+localsta #1 particles #3 symmetry C9 wedgeCompensation true
+localsta #1 particles #3 symmetry helical rise 82 twist -0.62 centralZ 50
 ```
 
 ## Parameters
@@ -100,11 +103,17 @@ localsta #1 star particles.star reference #2 iterations 2 angStep 4
 | Mask diameter / `mask` | 0.70 | Soft spherical alignment mask, as a fraction of the box |
 | Align low-pass (Å) / `lowpass` | 40 | Highest resolution used for alignment |
 | Average filter (Å) / `avgLowpass` | 30 | Low-pass of the written average; *None* / `0` for unfiltered |
-| Iterations / `iterations` | 3 | |
+| Iterations / `iterations` | 2 | |
 | Search ± (°) / `angRange` | 12 | Search radius around each particle's orientation |
-| Step (°) / `angStep` | 3 | Step of the search grid (4° is about twice as fast) |
+| Step (°) / `angStep` | 4 | Step of the search grid (3° is about twice as slow: 257 rotations instead of 123) |
 | Shift ± (voxels) / `shiftRange` | 2 | Search radius for the position |
 | Missing wedge, tilt (°) / `wedge`, `minTilt`, `maxTilt` | on, −60…60 | Compare only measured frequencies when aligning (tilt axis along Y) |
+| Symmetry / `symmetry` | C1 | `C9`, `D2`, `T`, `O`, `I` (= `I2`; also `I1`, `I3`, `I4`), or `helical` |
+| Rise (Å) / `rise` | — | Helical: rise per subunit (fixed, not refined) |
+| Twist (°) / `twist` | — | Helical: twist per subunit; positive = right-handed (RELION) |
+| Central Z (%) / `centralZ` | 50 | Helical: part of the box along the axis used to impose the symmetry |
+| Point symmetry / `helicalPoint` | C1 | Helical: Cn around the helix axis |
+| Missing wedge compensation / `wedgeCompensation` | off | Weight the written average by how many particles measured each frequency |
 | — / `tomoName` | — | Command only: which tomogram, if a STAR file holds several |
 
 ## STAR files
@@ -145,6 +154,40 @@ below half the repeat, or particles can slide onto their neighbour's repeat. For
 (about 83 Å) repeat at 14 Å per voxel, half the repeat is about 3 voxels; the default of
 ±2 voxels is safe.
 
+### Symmetry
+
+Point groups follow RELION: Cn about Z, Dn adds a 2-fold about X, and T, O and I use
+RELION's axes, so a map refined in RELION with `--sym C9` lines up with a LocalSTA average
+made with symmetry C9. For helical symmetry the axis is Z; the rise and twist are used as
+given (not refined), and only the central part of the box along Z (50% by default) is used,
+as in RELION's `--helical_z_percentage`. A Cn point symmetry around the helix axis can be
+added. The symmetry goes into the default name (`tomo1_all412_C9`,
+`tomo1_tubes1-3_n90_helical`); C1 adds nothing.
+
+The symmetry is imposed on each reference, and on the given reference too. The search stays
+local, so each particle keeps its own symmetry copy.
+
+### Missing wedge compensation
+
+Unticked, the written average is the plain average, and frequencies inside some particles'
+wedges come out weaker. Ticked, each Fourier component is divided by the number of
+particles that measured it, so the wedge no longer shows as elongation along Z when
+particles share orientations (filaments lying in the ice plane, for example). With
+point-group symmetry, each particle is counted once per symmetry copy, so the copies fill
+each other's wedges. Components measured by fewer than 30% of the particles are divided by
+30% of them, rather than by their own count, so a handful of noisy measurements is not
+amplified to full strength. Frequencies no particle measured stay empty.
+
+Only the written maps are compensated; alignment always uses plain references. It is worth
+ticking with many particles or with symmetry. It costs one extra pass over the particles per
+symmetry copy (C9, 120 particles, box 48: about 10 s on 2 cores).
+
+In the synthetic test with filament-like orientations (particles lying in the plane with
+similar psi), compensation raised the CC with the truth at 60–200 Å from 0.89 to 0.96 and at
+35–60 Å from 0.60 to 0.62. At 25–35 Å it fell from 0.10 to 0.08: the plain average quietly
+down-weights the poorly measured directions, which helps a correlation but leaves the map
+anisotropic. With random orientations the two averages are about the same.
+
 ## Method
 
 1. Cut a cube around each particle at the nearest voxel; the remainder is the starting
@@ -153,41 +196,44 @@ below half the repeat, or particles can slide onto their neighbour's repeat. For
 2. The reference is the chosen map, resampled to the run's grid, or the plain average at the
    STAR poses.
 3. For each particle, score every rotation on a cubic grid of rotation vectors around its
-   orientation (±12° in 3° steps: 257 rotations), together with all shifts within the
+   orientation (±12° in 4° steps: 123 rotations), together with all shifts within the
    shift range at once:
    - the score is a cross-correlation over the frequencies the particle measured (its
      missing wedge), up to the alignment low-pass, normalised for each rotation;
    - all rotations are first scored at half resolution, and the 10 best again at full
      resolution;
    - a parabolic step refines the shift below one voxel.
-4. The new reference is the plain average of the particles turned back by their new poses
-   (no missing-wedge correction). Repeat.
+4. The new reference is the plain average of the particles turned back by their new poses,
+   with the symmetry imposed. Repeat.
+5. The written map is that average, or the missing-wedge-compensated one, low-passed to the
+   average filter.
 
 ## Tests (synthetic data, see `tests/`)
 
 A tomogram with 306 copies of an asymmetric 300 Å object at 10 Å/voxel, a ±60° missing
 wedge, noise at 3× the signal's standard deviation, and STAR poses perturbed by about 2°
-(median) and 1 voxel. Default settings, no reference:
+(median) and 1 voxel. No reference:
 
-| | STAR poses | After LocalSTA | True poses |
-|---|---|---|---|
-| Shift error (median) | 1.06 voxel | 0.40 voxel | 0 |
-| Average vs truth, CC 35–60 Å | 0.675 | 0.784 | 0.808 |
-| Average vs truth, CC 25–35 Å | 0.050 | 0.133 | 0.156 |
+| | STAR poses | Default (2 iterations, 4°) | 3 iterations, 3° | True poses |
+|---|---|---|---|---|
+| Shift error (median) | 1.06 voxel | 0.42 voxel | 0.40 voxel | 0 |
+| Average vs truth, CC 35–60 Å | 0.675 | 0.787 | 0.784 | 0.808 |
+| Average vs truth, CC 25–35 Å | 0.050 | 0.129 | 0.133 | 0.156 |
+| Time (2 cores) | | 9.6 s | 13.7 s | |
 
 `tests/synthetic_slices.png` shows the maps. The average ends up close to the one from
-perfect poses. The median angle error doesn't improve (1.9° to 2.6°): a 3° grid can't place
-orientations more finely than about 1.5°, and at this noise about 2° is the most the data
+perfect poses. The median angle error doesn't improve (1.9° to about 2.6°): a 3–4° grid
+can't place orientations more finely than about 1.5–2°, and at this noise about 2° is the most the data
 allow anyway.
 
 The same results come out of all three STAR layouts, and with a reference chosen. Writing a
 STAR file and reading it back reproduces the poses exactly.
 
-**Speed** on 2 CPU cores, box 48, 3 iterations:
-- 100 particles at 10 Å/voxel: about 6 s.
-- 306 particles at 14 Å/voxel: about 30 s.
-
-Cost grows with the number of rotations and with (box × voxel size / low-pass)³. More cores
+**Speed** on 2 CPU cores, box 48, default settings: 306 particles at 10 Å/voxel take about
+10 s. Time grows with the number of particles, so averaging 564 takes about twice as long as
+300. About half of it goes into the averages (one at the start and one per iteration), the
+rest into the search, which grows with the number of rotations and with
+(box × voxel size / low-pass)³. More cores
 are faster. While a run is going, the ChimeraX window was never blocked for more than
 0.05 s in the panel test.
 
@@ -201,7 +247,7 @@ real signal this effect is small. To guard against it:
 - tick *Keep iterations* and compare the starting average (`_it0`) with the last one;
 - for a control, run the same settings on random positions in the same tomogram.
 
-The output has no missing-wedge correction. If all particles share similar orientations
+Without *Missing wedge compensation*, if all particles share similar orientations
 (filaments lying in the ice plane, for example), the average shows the wedge as elongation
 along Z.
 
@@ -211,6 +257,7 @@ along Z.
 cd tests
 python synthetic.py /tmp/lsta --npart 100          # also: --format relion4|simple, --reference truth
 python synthetic.py /tmp/lsta_noise --pure-noise
+python synthetic.py /tmp/lsta_c3 --npart 150 --symmetry C3 --orient filament --wedge-average
 python mock_chimerax.py /tmp/lsta                  # panel, names, run record, command, ArtiaX selection; offscreen Qt (needs PyQt6)
 ```
 
