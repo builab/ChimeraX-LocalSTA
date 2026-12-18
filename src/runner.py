@@ -1,8 +1,13 @@
-"""Runs LocalSTA in a background thread inside ChimeraX, saves numbered averages
-(<tomogram>_ave001.mrc, _ave002.mrc, ...) and opens each one as it is written."""
+"""Runs LocalSTA in a background thread inside ChimeraX.
 
+Writes <name>.mrc (the final average, low-passed by the average filter) to the current
+directory, plus <name>_it0.mrc, _it1.mrc, ... if keep_iterations, and appends one line per
+run to <tomogram>_localsta_runs.tsv there. Nothing is opened in ChimeraX."""
+
+import copy
 import os
 import threading
+import time
 import traceback
 
 _MAP_EXT = (".mrc", ".map", ".rec", ".ccp4", ".mrcs", ".st", ".ali")
@@ -15,52 +20,41 @@ def output_prefix(volume):
     return "".join(c if (c.isalnum() or c in "._-") else "_" for c in stem) or "tomo"
 
 
-def output_folder(volume, star_path=None):
-    path = getattr(getattr(volume, "data", None), "path", None)
-    cands = [os.path.dirname(os.path.abspath(path))] if isinstance(path, str) and path else []
-    if star_path:
-        cands.append(os.path.dirname(os.path.abspath(star_path)))
-    cands.append(os.getcwd())
-    for d in cands:
-        if os.path.isdir(d) and os.access(d, os.W_OK):
-            return d
-    return os.path.expanduser("~")
-
-
 class Job:
-    """One LocalSTA run. Call start(); progress, log lines and results come back on the
-    main thread through session.ui.thread_safe."""
+    """One LocalSTA run. Call start(); progress, log lines and the end of the run come back
+    on the main thread through session.ui.thread_safe."""
 
-    def __init__(self, session, volume, star_path, options, reference=None, folder=None,
-                 on_progress=None, on_finish=None, particle_list=None, displayed_only=True,
-                 voxel_size=None, pixel_size=None):
-        """Particles come from star_path, or, if particle_list is given, from that ArtiaX
-        particle list (star_path may then be None)."""
+    def __init__(self, session, volume, star_path, options, reference=None, name=None,
+                 keep_iterations=False, folder=None, on_progress=None, on_finish=None,
+                 particle_list=None, selected_only=False, voxel_size=None, pixel_size=None):
+        """Particles come from star_path, or from the ArtiaX particle_list (then star_path
+        may be None); with selected_only, only the particles selected in ArtiaX."""
         self.session = session
         self.volume = volume
         self.star_path = star_path
-        self.particle_list = particle_list
-        self.displayed_only = displayed_only
-        self.voxel_size = voxel_size          # override of the tomogram's voxel size (A)
-        self.pixel_size = pixel_size          # pixel size of the particle coordinates (A)
-        self.options = options
+        self.options = copy.copy(options)
         self.reference = reference
-        self.folder = folder or output_folder(volume, star_path)
         self.prefix = output_prefix(volume)
+        self.name = name
+        self.keep_iterations = keep_iterations
+        self.folder = folder or os.getcwd()
         self.on_progress = on_progress
         self.on_finish = on_finish
+        self.particle_list = particle_list
+        self.selected_only = selected_only
+        self.voxel_size = voxel_size          # override of the tomogram's voxel size (A)
+        self.pixel_size = pixel_size          # pixel size of the particle coordinates (A)
         self.engine = None
         self.thread = None
         self.written = []
-        self._opened = []
+        self.output = None
         self._cancel = False
 
     # main thread ------------------------------------------------------------
 
     def start(self):
-        from . import star as starmod
+        from . import star as starmod, naming
         v = self.volume
-        import copy
         step = tuple(float(s) for s in v.data.step)
         if self.voxel_size:
             self._apix = float(self.voxel_size)
@@ -68,24 +62,37 @@ class Job:
             if max(step) - min(step) > 1e-3 * max(step):
                 raise ValueError("The tomogram's voxels are not cubic (%g, %g, %g)." % step)
             self._apix = step[0]
-        self.options = copy.copy(self.options)
+        if not os.access(self.folder, os.W_OK):
+            raise ValueError("Cannot write to the current directory %s; change it with the "
+                             "'cd' command." % self.folder)
+        tubes = None
+        if self.particle_list is not None:
+            from . import artiax_source
+            self._blocks = artiax_source.blocks_from_particle_list(
+                self.particle_list, v, self.prefix, self.selected_only,
+                pixel_size=self.pixel_size, voxel_size=self._apix)
+            self.options.coord_apix = self._apix        # the table is in tomogram voxels
+            tubes = artiax_source.tube_ids(self.particle_list, self.selected_only)
+            self._source = "ArtiaX #%s %s" % (self.particle_list.id_string, self.particle_list.name)
+        else:
+            self._blocks = starmod.read_star(self.star_path)
+            if self.pixel_size:
+                self.options.coord_apix = float(self.pixel_size)
+            self._source = self.star_path
         self._data = v.full_matrix()
         self._ref = None
         if self.reference is not None:
             rs = self.reference.data.step
             self._ref = (self.reference.full_matrix().copy(), float(rs[0]))
-        if self.particle_list is not None:
-            from . import artiax_source
-            self._blocks = artiax_source.blocks_from_particle_list(
-                self.particle_list, v, self.prefix, self.displayed_only,
-                pixel_size=self.pixel_size, voxel_size=self._apix)
-            self.options.coord_apix = self._apix        # the table is in tomogram voxels
-            self._log("LocalSTA: %d particles from ArtiaX list #%s %s"
-                      % (len(self._blocks[0].rows), self.particle_list.id_string, self.particle_list.name))
-        else:
-            self._blocks = starmod.read_star(self.star_path)
-            if self.pixel_size:
-                self.options.coord_apix = float(self.pixel_size)
+        from .star import find_particle_block
+        n = len(find_particle_block(self._blocks).rows)
+        if not self.name:
+            self.name = naming.default_name(self.prefix, n, self.selected_only, tubes)
+        self.stem = naming.unique_stem(self.folder, naming.clean(self.name))
+        self._tubes = naming.tube_label(tubes) if tubes else ""
+        self._t0 = time.time()
+        self._log("LocalSTA %s: %d particles from %s%s" % (
+            self.stem, n, self._source, " (selected)" if self.selected_only else ""))
         if getattr(self.session.ui, "is_gui", False):
             self.thread = threading.Thread(target=self._work, daemon=True)
             self.thread.start()
@@ -108,22 +115,6 @@ class Job:
     def _log(self, msg):
         self._main(self.session.logger.info, msg)
 
-    def _open(self, path, label):
-        from chimerax.core.commands import run
-        for m in self._opened:                      # keep earlier averages, hidden
-            try:
-                m.display = False
-            except Exception:
-                pass
-        try:
-            models = run(self.session, 'open "%s"' % path, log=False)
-        except Exception as e:
-            self.session.logger.warning("LocalSTA could not open %s: %s" % (path, e))
-            return
-        if isinstance(models, (list, tuple)):
-            self._opened.extend(models)
-        self.session.logger.info("LocalSTA %s: %s" % (label, path))
-
     # worker thread ------------------------------------------------------------
 
     def _progress(self, text, done, total):
@@ -131,20 +122,38 @@ class Job:
             self._main(self.on_progress, text, done, total)
 
     def _save(self, iteration, avg):
-        from . import core, mrcio, star as starmod
-        n = core.next_output_number(self.folder, self.prefix)
-        stem = os.path.join(self.folder, "%s_ave%03d" % (self.prefix, n))
-        lp = self.options.avg_lowpass
-        mrcio.write_mrc(stem + ".mrc", core.lowpass_map(avg, self.engine.apix, lp), self.engine.apix)
-        files = [stem + ".mrc"]
-        if iteration > 0:
-            starmod.write_star(stem + ".star", self.engine.update_star())
-            files.append(stem + ".star")
-        self.written.extend(files)
-        label = "starting average (STAR poses)" if iteration == 0 else "iteration %d" % iteration
-        if lp and lp > 2.0 * self.engine.apix:
-            label += ", low-pass %g A" % lp
-        self._main(self._open, stem + ".mrc", label)
+        from . import core, mrcio
+        final = iteration == int(self.options.iterations)
+        if not (final or self.keep_iterations):
+            return
+        mapped = core.lowpass_map(avg, self.engine.apix, self.options.avg_lowpass)
+        if self.keep_iterations:
+            path = os.path.join(self.folder, "%s_it%d.mrc" % (self.stem, iteration))
+            mrcio.write_mrc(path, mapped, self.engine.apix)
+            self.written.append(path)
+        if final:
+            path = os.path.join(self.folder, self.stem + ".mrc")
+            mrcio.write_mrc(path, mapped, self.engine.apix)
+            self.written.append(path)
+            self.output = path
+
+    def _record(self):
+        from . import naming
+        o, e = self.options, self.engine
+        ref = "none (STAR-pose average)" if self.reference is None else \
+            "#%s %s" % (self.reference.id_string, self.reference.name)
+        naming.append_run(os.path.join(self.folder, "%s_localsta_runs.tsv" % self.prefix), {
+            "name": self.stem, "file": os.path.basename(self.output),
+            "particles": len(e.particles), "source": self._source,
+            "selection": "selected" if self.selected_only else "all", "tubes": self._tubes,
+            "reference": ref, "voxel_A": "%.4g" % self._apix,
+            "particle_pixel_A": ("%.4g" % o.coord_apix) if o.coord_apix else "",
+            "box": e.N, "bin": o.bin, "mask_fraction": "%.2f" % o.mask_fraction,
+            "align_lowpass_A": o.lowpass, "average_filter_A": o.avg_lowpass or "none",
+            "search_deg": o.ang_range, "step_deg": o.ang_step, "shift_voxels": o.shift_range,
+            "iterations": o.iterations,
+            "missing_wedge": ("%g..%g" % (o.min_tilt, o.max_tilt)) if o.wedge else "off",
+            "seconds": "%.0f" % (time.time() - self._t0)})
 
     def _work(self):
         from . import core
@@ -157,13 +166,16 @@ class Job:
             if self._cancel:
                 raise core.Cancelled()
             self.engine.run(on_average=self._save)
-            ok, msg = True, "Done"
+            self._record()
+            ok, msg = True, "Wrote %s" % os.path.basename(self.output)
+            self._log("LocalSTA wrote %s (%d particles); run recorded in %s_localsta_runs.tsv"
+                      % (self.output, len(self.engine.particles), self.prefix))
         except core.Cancelled:
             msg = "Stopped"
             self._log("LocalSTA stopped.")
         except Exception as e:
             msg = "Error: %s" % e
-            tb = traceback.format_exc()
-            self._main(self.session.logger.error, "LocalSTA failed: %s\n%s" % (e, tb))
+            self._main(self.session.logger.error,
+                       "LocalSTA failed: %s\n%s" % (e, traceback.format_exc()))
         if self.on_finish:
             self._main(self.on_finish, ok, msg)

@@ -1,85 +1,85 @@
 # ChimeraX LocalSTA
 
 Quick local subtomogram averaging inside ChimeraX. Give it one open tomogram and particles
-that already have reasonable orientations: an ArtiaX particle list open in ChimeraX, or a
-STAR file. It aligns each particle in a small
-neighbourhood of its STAR pose against a reference, averages, and repeats for 2–3
-iterations. Each average is saved with a new number and opened as soon as it is ready.
+that already have reasonable orientations: an ArtiaX particle list (all of it, or only the
+selected particles) or a STAR file. It aligns each particle in a small neighbourhood of its
+pose against a reference for a few iterations and writes the average as an MRC file named
+after the particles used. The usual workflow is: select a group of particles, Run, select
+another group, Run, and compare the averages.
 
 - **Reference:** a map you choose, or, by default, the plain average of the particles at
-  their STAR poses.
-- **Quick by design:** plain averages (no missing-wedge correction in the output), no
-  half-maps, ±12° search in 3° steps, 3 iterations.
+  their current poses.
+- **Quick by design:** plain averages (no missing-wedge correction), no half-maps, ±12°
+  search in 3° steps, 3 iterations.
 - **Light:** numpy only, CPU only. Runs in the background, so ChimeraX stays usable.
+
+![LocalSTA panel](tests/panel.png)
 
 ## Install
 
 In the ChimeraX command line:
 
 ```
+devel clean /path/to/ChimeraX-LocalSTA
 devel install /path/to/ChimeraX-LocalSTA
 ```
 
-Then restart ChimeraX, or run `toolshed reload installed`.
+Then restart ChimeraX.
 
-## Use: Tools › Volume Data › LocalSTA
+## Use: Tools › General › LocalSTA
 
-1. Open the tomogram, and the particles if you use ArtiaX. Optionally open a reference map.
+1. Open the tomogram and the particles in ArtiaX. Optionally open a reference map.
 2. In the panel:
-   - **Particles:** pick an open ArtiaX particle list, or *STAR file...* and browse to one;
+   - **Particles:** pick the ArtiaX list, or *STAR file...* and browse to one;
+   - **Selected particles only:** use just the particles selected in ArtiaX;
    - **Tomogram:** pick the tomogram;
-   - **Reference:** pick a map, or leave it at *None* to start from the particles' own average.
-3. Check the **pixel sizes** (see below), then press **Run**. A progress bar shows each
-   step, and **Stop** ends the run.
+   - **Reference:** pick a map, or leave it at *None*.
+3. Check the **pixel sizes** (below) and the **Name**, then press **Run**.
 
-**Pixel sizes.** Choosing the particles and tomogram fills in two values, each showing where
-it came from, and both can be edited:
+**Output.** `<name>.mrc` is written to ChimeraX's **current directory** (change it with
+`cd`). It is low-passed by the Average filter and not opened in ChimeraX. *Keep iterations*
+also writes `<name>_it0.mrc` (the starting average), `_it1.mrc`, ....
 
-- **Tomogram voxel size:** from the map.
-- **Particle pixel size:** the pixel size of the particle coordinates. It comes from:
+**Names** are suggested from the tomogram, the selection and the particle count, and update
+as you change the selection:
+
+| Particles | Name |
+|---|---|
+| all | `tomo1_all1184` |
+| a selection | `tomo1_sel412` |
+| a selection, particles with `rlnHelicalTubeID` | `tomo1_tubes1-3_n412`, `tomo1_tubes2+7_n120` |
+
+Type over the suggestion to use your own name; it is kept until you clear it. An existing
+file is never overwritten: `_2`, `_3`, ... is added.
+
+**Run record.** Every finished run adds a line to `<tomogram>_localsta_runs.tsv` in the same
+directory: date, name, file, particle count, source, selection, tubes, reference, pixel
+sizes and all parameters. It opens in any spreadsheet. The Log also shows how many particles
+fall inside the tomogram and which voxels they span.
+
+**Pixel sizes.** Choosing the particles and tomogram fills in both values; hover over a
+field to see where its value came from, and edit if needed:
+
+- **Voxel size (Å):** from the tomogram.
+- **Particle origin pixel size (Å):** the pixel size of the particle coordinates. It comes
+  from:
   - for ArtiaX lists, the list's pixel size. ArtiaX uses 1 Å unless it was set when the
-    list was opened, and the panel notes when that default is in use;
+    list was opened, and the panel tells you when that default is in use;
   - for STAR files, `rlnTomoTiltSeriesPixelSize`, else `rlnImagePixelSize`, else the
     voxel size;
-  - not needed (the field is greyed out) for RELION 5's centred coordinates in Å.
+  - not needed (greyed out) for RELION 5's centred coordinates in Å.
 
-  **= voxel size** sets it to the tomogram's voxel size, for coordinates picked on this
-  tomogram.
+  **= voxel** sets it to the voxel size, for coordinates picked on this tomogram.
 
-Below them, a live check says how many particles fall inside the tomogram and the range of
-voxels they occupy. It warns if many fall outside, or if they bunch into a small corner,
-which is what a pixel size of 1 Å instead of, say, 14 Å looks like. Edited values are kept
-until you choose different particles or a different tomogram.
-
-**ArtiaX particle lists.** LocalSTA uses the poses exactly as ArtiaX shows them. That works
-for any format ArtiaX opened (RELION, Dynamo, PEET, Artiatomi, ...) and includes particles
-you moved, rotated or deleted there. With *Displayed particles only* (on by default),
-particles hidden in ArtiaX are left out. The refined poses are written as a one-block STAR
-file (`rlnCoordinateX/Y/Z` in tomogram voxels, RELION angles), which ArtiaX can open again.
-For RELION lists, ArtiaX's rotations are the same matrices LocalSTA uses, so nothing is
-converted.
-
-Outputs go next to the tomogram, numbered after any that are already there:
-
-| File | Contents |
-|---|---|
-| `tomo1_ave001.mrc` | Average at the STAR poses (only when no reference was chosen) |
-| `tomo1_ave002.mrc` + `.star` | After iteration 1, with the poses that produced it |
-| `tomo1_ave003.mrc` + `.star` | After iteration 2 |
-| ... | |
-
-The saved averages are low-passed by the *Average filter* (30 Å by default). This is
-separate from the 40 Å alignment low-pass, and doesn't change the alignment.
-
-A second run continues the numbering (`tomo1_ave005.mrc`, ...), so nothing is overwritten.
-Each new average is opened, and the previous ones from that run are hidden. An average from
-one run can be chosen as the reference for the next.
+If the particles fall outside the tomogram or bunch into a corner, the Log warns: check the
+pixel sizes. Edited values are kept until you choose different particles or a different
+tomogram.
 
 The same from the command line:
 
 ```
-localsta #1 particles #3                      # an ArtiaX particle list
-localsta #1 star particles.star
+localsta #1 particles #3 selectedOnly true            # selected particles of ArtiaX list #3
+localsta #1 particles #3 name outer_A keepIterations true
 localsta #1 star particles.star reference #2 iterations 2 angStep 4
 ```
 
@@ -88,26 +88,28 @@ localsta #1 star particles.star reference #2 iterations 2 angStep 4
 | Panel / keyword | Default | Meaning |
 |---|---|---|
 | Particles / `particles` | — | An open ArtiaX particle list |
-| Displayed particles only / `displayedOnly` | on | ArtiaX lists: skip particles hidden in ArtiaX |
+| Selected particles only / `selectedOnly` | off | ArtiaX lists: only the selected particles |
 | STAR file / `star` | — | RELION 4/5, Warp, or a simple one-block STAR file (instead of `particles`) |
-| Reference / `reference` | none | Map used as the first reference; else the STAR-pose average |
-| rlnTomoName / `tomoName` | — | Which tomogram, if the STAR holds several |
-| Box size / `box` | 48 | Cube edge in voxels (after binning); about 1.5–2× the particle |
+| Particle origin pixel size (Å) / `coordPixelSize` | detected | Pixel size of the particle coordinates |
+| Voxel size (Å) / `voxelSize` | from the map | Overrides the tomogram's voxel size |
+| Reference / `reference` | none | Map used as the first reference; else the average at the starting poses |
+| Name / `name` | suggested | Output name: `<name>.mrc` |
+| Keep iterations / `keepIterations` | off | Also write `<name>_itN.mrc` |
+| Box size (voxels) / `box` | 48 | Cube edge after binning; about 1.5–2× the particle |
 | Binning / `bin` | 1 | Integer binning of the tomogram before cutting cubes |
-| Mask diameter / `diameter` | 70% of box | Soft spherical mask for alignment (Å) |
-| Alignment low-pass / `lowpass` | 40 Å | Highest resolution used for alignment |
-| Average filter / `avgLowpass` | 30 Å | Low-pass of the saved averages: pick from the list or type a value; *None* (or `avgLowpass 0`) saves them unfiltered |
-| Angular search / `angRange` | ±12° | Search radius around each particle's orientation |
-| Angular step / `angStep` | 3° | Step of the search grid (4° is about twice as fast) |
-| Shift search / `shiftRange` | ±2 voxels | Search radius for the position |
+| Mask diameter / `mask` | 0.70 | Soft spherical alignment mask, as a fraction of the box |
+| Align low-pass (Å) / `lowpass` | 40 | Highest resolution used for alignment |
+| Average filter (Å) / `avgLowpass` | 30 | Low-pass of the written average; *None* / `0` for unfiltered |
 | Iterations / `iterations` | 3 | |
-| Missing wedge / `wedge`, `minTilt`, `maxTilt` | on, −60…60° | Compare only measured frequencies when aligning (tilt axis along Y) |
-| Particle pixel size / `coordPixelSize` | detected | Pixel size of the particle coordinates (STAR files; ArtiaX lists in the panel) |
-| Tomogram voxel size | from the map | Panel only: overrides the tomogram's voxel size |
+| Search ± (°) / `angRange` | 12 | Search radius around each particle's orientation |
+| Step (°) / `angStep` | 3 | Step of the search grid (4° is about twice as fast) |
+| Shift ± (voxels) / `shiftRange` | 2 | Search radius for the position |
+| Missing wedge, tilt (°) / `wedge`, `minTilt`, `maxTilt` | on, −60…60 | Compare only measured frequencies when aligning (tilt axis along Y) |
+| — / `tomoName` | — | Command only: which tomogram, if a STAR file holds several |
 
 ## STAR files
 
-Three layouts are read, and written back in the same layout:
+Three layouts are read:
 
 | Layout | Positions | Pixel size of the coordinates |
 |---|---|---|
@@ -126,15 +128,8 @@ Conventions follow RELION's own tomography code:
   `rlnTomoSubtomogramRot/Tilt/Psi` as A = A_subtomogram · A_particle.
 - **Shifts:** `rlnOriginX/Y/ZAngst` (or `rlnOriginX/Y/Z` in pixels). They are subtracted after
   rotating by the subtomogram orientation.
-- **Output:**
-  - New angles are always written.
-  - If the input had origin columns, the coordinates are kept and the origins updated, as
-    RELION expects.
-  - If it had none (simple files), the coordinates themselves are moved, so the file stays
-    in the same simple layout.
-  - Every other column (`rlnHelicalTubeID`, `rlnTomoName`, ...) is kept as is.
-  - Particles too close to the tomogram edge are skipped and keep their input values.
-  - Each `<tomogram>_aveNNN.star` holds the poses that produced `<tomogram>_aveNNN.mrc`.
+- Particles too close to the tomogram edge are skipped (the Log says how many).
+- Refined poses are not written back: the output is the average only.
 
 **Check that the first average looks right.** A wrong convention shows up as a blurred blob,
 not as an error message.
@@ -203,7 +198,7 @@ On a tomogram of pure noise, 3 iterations raised the RMS of the 35 Å average 1.
 real signal this effect is small. To guard against it:
 
 - keep the search ranges small and the number of iterations low;
-- compare the starting average (`_ave001`) with the last one;
+- tick *Keep iterations* and compare the starting average (`_it0`) with the last one;
 - for a control, run the same settings on random positions in the same tomogram.
 
 The output has no missing-wedge correction. If all particles share similar orientations
@@ -216,7 +211,7 @@ along Z.
 cd tests
 python synthetic.py /tmp/lsta --npart 100          # also: --format relion4|simple, --reference truth
 python synthetic.py /tmp/lsta_noise --pure-noise
-python mock_chimerax.py /tmp/lsta                  # panel, command and ArtiaX input, offscreen Qt (needs PyQt6)
+python mock_chimerax.py /tmp/lsta                  # panel, names, run record, command, ArtiaX selection; offscreen Qt (needs PyQt6)
 ```
 
 ## Licence

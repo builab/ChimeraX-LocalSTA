@@ -45,7 +45,17 @@ def list_pixel_size(pl):
     return None
 
 
-def particle_poses(pl, tomogram, pixel_size=None, voxel_size=None, displayed_only=True):
+def _mask(pl, selected_only):
+    """Boolean mask of the particles to use, or None for all."""
+    if not selected_only:
+        return None
+    m = pl.selected_particles
+    if m is None:
+        return np.zeros(list_size(pl), bool)
+    return np.asarray(m, bool)
+
+
+def particle_poses(pl, tomogram, pixel_size=None, voxel_size=None, selected_only=False):
     """Voxel positions (n, 3) in `tomogram` and rotations (n, 3, 3) of the list's particles."""
     po = list_pixel_size(pl) or 1.0
     try:
@@ -63,7 +73,7 @@ def particle_poses(pl, tomogram, pixel_size=None, voxel_size=None, displayed_onl
     V = float(voxel_size) if voxel_size else float(tomogram.data.step[0])
     to_tomo = np.asarray((tomogram.scene_position.inverse() * pl.scene_position).matrix, float)
     origin = np.asarray(getattr(tomogram.data, "origin", (0.0, 0.0, 0.0)), float)
-    mask = pl.displayed_particles if displayed_only else None
+    mask = _mask(pl, selected_only)
     ijk, rots = [], []
     for k, (pid, part) in enumerate(pl.data):
         if mask is not None and k < len(mask) and not mask[k]:
@@ -78,14 +88,14 @@ def particle_poses(pl, tomogram, pixel_size=None, voxel_size=None, displayed_onl
     return np.array(ijk).reshape(-1, 3), np.array(rots).reshape(-1, 3, 3)
 
 
-def blocks_from_particle_list(pl, tomogram, tomo_name, displayed_only=True, pixel_size=None,
+def blocks_from_particle_list(pl, tomogram, tomo_name, selected_only=False, pixel_size=None,
                               voxel_size=None):
     """A one-block STAR table (rlnCoordinateX/Y/Z in tomogram voxels, rlnAngleRot/Tilt/Psi,
     rlnTomoName, rlnImagePixelSize = voxel size) for the particles of ArtiaX list `pl`."""
-    ijk, rots = particle_poses(pl, tomogram, pixel_size, voxel_size, displayed_only)
+    ijk, rots = particle_poses(pl, tomogram, pixel_size, voxel_size, selected_only)
     if not len(ijk):
-        raise ValueError("The particle list %s has no %sparticles."
-                         % (pl.name, "displayed " if displayed_only else ""))
+        raise ValueError("No particles %sin the ArtiaX list %s."
+                         % ("selected " if selected_only else "", pl.name))
     V = float(voxel_size) if voxel_size else float(tomogram.data.step[0])
     b = StarBlock("")
     b.is_loop = True
@@ -97,7 +107,20 @@ def blocks_from_particle_list(pl, tomogram, tomo_name, displayed_only=True, pixe
     return [b]
 
 
-def particle_voxels(pl, tomogram, pixel_size, voxel_size, displayed_only=True):
-    """Voxel positions of the list's particles in the tomogram, and the tomogram's size (x, y, z)."""
-    ijk, _ = particle_poses(pl, tomogram, pixel_size, voxel_size, displayed_only)
-    return ijk, np.array(tomogram.data.size, float)
+def chosen_count(pl, selected_only):
+    m = _mask(pl, selected_only)
+    return list_size(pl) if m is None else int(m.sum())
+
+
+def tube_ids(pl, selected_only):
+    """rlnHelicalTubeID of the chosen particles, or None if the list has no such column."""
+    m = _mask(pl, selected_only)
+    ids = []
+    for k, (pid, part) in enumerate(pl.data):
+        if m is not None and (k >= len(m) or not m[k]):
+            continue
+        try:
+            ids.append(int(round(float(part["rlnHelicalTubeID"]))))
+        except Exception:
+            return None
+    return ids
