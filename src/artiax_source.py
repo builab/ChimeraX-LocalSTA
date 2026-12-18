@@ -35,6 +35,15 @@ def list_size(pl):
         return 0
 
 
+# Pixel size used when a size is unset: ArtiaX lists default to 1 Å, and so do maps whose
+# header has no voxel size.
+DEFAULT_PIXEL = 14.0
+
+
+def is_unset(size):
+    return size is None or abs(float(size) - 1.0) < 1e-9
+
+
 def list_pixel_size(pl):
     """ArtiaX's position pixel size for this list (Angstrom), or None."""
     for attr in ("origin_pixelsize",):
@@ -62,7 +71,7 @@ def particle_poses(pl, tomogram, pixel_size=None, voxel_size=None, selected_only
         pt = float(pl.translation_pixelsize)
     except Exception:
         pt = po
-    P = float(pixel_size) if pixel_size else po
+    P = float(pixel_size) if pixel_size else (DEFAULT_PIXEL if is_unset(list_pixel_size(pl)) else po)
     Pt = P if abs(pt - po) < 1e-6 * max(po, 1.0) else pt
     first = next(iter(pl.data), None)
     try:

@@ -5,11 +5,11 @@ build-backend = "chimerax.bundle_builder.cx_pep517"
 [project]
 # Shown on the ChimeraX Toolshed as "LocalSTA"
 name = "ChimeraX-LocalSTA"
-version = "0.7.3"
-license = { text = "MIT" }
+version = "0.8.0"
+license = { text = "GPL-3.0-or-later" }
 authors = [{ name = "LocalSTA authors" }]
 description = "Quick local subtomogram averaging in ChimeraX from a STAR file and one tomogram"
-dependencies = ["ChimeraX-Core >=1.6"]
+dependencies = ["ChimeraX-Core >=1.6", "ChimeraX-ArtiaX"]
 dynamic = ["classifiers", "requires-python"]
 
 [project.readme]
@@ -18,7 +18,8 @@ text = """LocalSTA: quick local subtomogram averaging in ChimeraX.
 
 Tools > General > LocalSTA: choose an ArtiaX particle list (optionally only the selected
 particles) or a STAR file, the tomogram and optionally a reference map. Particles are
-aligned locally (default +-12 deg in 3 deg steps) for a few iterations and the average is
+aligned locally (default +-12 deg in 4 deg steps, 2 iterations), with optional
+symmetry (Cn, Dn, T, O, I or helical), and the average is
 written as <name>.mrc in the current directory, where <name> describes the particles used
 (e.g. tomo1_tubes1-3_n412). Each run is recorded in <tomogram>_localsta_runs.tsv.
 
@@ -32,7 +33,13 @@ module-name-override = "localsta"
 min-session-version = 1
 max-session-version = 1
 categories = ["Volume Data"]
-classifiers = ["Development Status :: 3 - Alpha"]
+classifiers = ["Development Status :: 3 - Alpha",
+               "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)"]
+
+# Help pages: Help > LocalSTA in the panel's context menu, and "help localsta"
+[tool.chimerax.package-data]
+"src/docs/user/commands" = ["*.html"]
+"src/docs/user/tools" = ["*.html", "*.png"]
 
 [tool.chimerax.tool."LocalSTA"]
 category = "General"

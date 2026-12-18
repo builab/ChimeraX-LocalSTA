@@ -11,6 +11,7 @@ class LocalSTATool(ToolInstance):
     SESSION_SAVE = False
 
     _STAR = "STAR file..."
+    help = "help:user/tools/localsta.html"
 
     def __init__(self, session, tool_name):
         super().__init__(session, tool_name)
@@ -88,10 +89,10 @@ class LocalSTATool(ToolInstance):
         self.tomo_menu = QComboBox()
         full_row(3, "Tomogram", self.tomo_menu)
         g.addWidget(QLabel("Voxel size (Å)"), 4, 0)
-        self.voxel_spin = num(0.0001, 10000.0, 1.0, 0.1, 4, 80)
+        self.voxel_spin = num(0.0001, 10000.0, 14.0, 0.1, 4, 80)
         g.addWidget(self.voxel_spin, 4, 1)
         g.addWidget(QLabel("Particle pixel (Å)"), 5, 0)
-        self.pixel_spin = num(0.0001, 10000.0, 1.0, 0.1, 4, 80)
+        self.pixel_spin = num(0.0001, 10000.0, 14.0, 0.1, 4, 80)
         g.addWidget(self.pixel_spin, 5, 1)
 
         self.ref_menu = QComboBox()
@@ -133,39 +134,36 @@ class LocalSTATool(ToolInstance):
         self.ang_step = num(0.5, 30, 4, 0.5, 1)
         self.ang_step.setToolTip("Step of the rotation search; 3 is about twice as slow as 4")
         self.shift_range = num(0, 20, 2, 0.5, 1)
-        self.sym = QComboBox()
-        self.sym.setEditable(True)
-        for t in ("C1", "C2", "C3", "C9", "D2", "D7", "T", "O", "I", "Helical"):
-            self.sym.addItem(t)
-        self.sym.setMaximumWidth(90)
-        self.sym.setToolTip("Cn, Dn, T, O, I (I1-I4) in RELION's axes (Cn about Z), "
-                            "or Helical (axis along Z)")
+        self.sym = QLineEdit("C1")
+        self.sym.setMaximumWidth(80)
+        self.sym.setToolTip("As in RELION: C1, C4, C9, D2, T, O, I (I1-I4)... Cn is about Z.\n"
+                            "With Helical: the symmetry around the helix axis (Cn).")
+        self.helical = QCheckBox("Helical (axis along Z)")
         self.rise_label, self.rise = QLabel("Rise (Å)"), num(0.1, 10000, 41.0, 0.1, 2)
         self.twist_label, self.twist = QLabel("Twist (°)"), num(-180, 180, 0.0, 0.01, 3)
         self.central_label, self.central = QLabel("Central Z (%)"), num(5, 100, 50, 5)
-        self.hpoint_label = QLabel("Point symmetry")
-        self.hpoint = QComboBox()
-        self.hpoint.setEditable(True)
-        for t in ("C1", "C2", "C3"):
-            self.hpoint.addItem(t)
-        self.hpoint.setMaximumWidth(70)
-        self.hpoint.setToolTip("Cn around the helix axis (Z)")
         cells = [(QLabel("Box size (voxels)"), self.box), (QLabel("Binning"), self.bin),
                  (QLabel("Mask diameter"), self.mask), (QLabel("Iterations"), self.iterations),
                  (QLabel("Align low-pass (Å)"), self.lowpass),
                  (QLabel("Average filter (Å)"), self.avg_filter),
                  (QLabel("Search ± (°)"), self.ang_range), (QLabel("Step (°)"), self.ang_step),
-                 (QLabel("Shift ± (voxels)"), self.shift_range), (QLabel("Symmetry"), self.sym),
-                 (self.rise_label, self.rise), (self.twist_label, self.twist),
-                 (self.central_label, self.central), (self.hpoint_label, self.hpoint)]
+                 (QLabel("Shift ± (voxels)"), self.shift_range), (QLabel("Symmetry"), self.sym)]
         for i, (label, w) in enumerate(cells):
             r, c = divmod(i, 2)
             g.addWidget(label, r, 2 * c)
             g.addWidget(w, r, 2 * c + 1)
+        g.addWidget(self.helical, 5, 0, 1, 4)
+        g.addWidget(self.rise_label, 6, 0)
+        g.addWidget(self.rise, 6, 1)
+        g.addWidget(self.twist_label, 6, 2)
+        g.addWidget(self.twist, 6, 3)
+        g.addWidget(self.central_label, 7, 0)
+        g.addWidget(self.central, 7, 1)
         self._helical_widgets = [self.rise_label, self.rise, self.twist_label, self.twist,
-                                 self.central_label, self.central, self.hpoint_label, self.hpoint]
-        self.sym.currentTextChanged.connect(self._symmetry_changed)
-        self.hpoint.currentTextChanged.connect(self._refresh_name)
+                                 self.central_label, self.central]
+        self.helical.toggled.connect(self._symmetry_changed)
+        self.sym.textEdited.connect(self._refresh_name)
+        self.sym.editingFinished.connect(self._check_symmetry)
 
         wrow = QWidget()
         h = QHBoxLayout(wrow)
@@ -181,13 +179,13 @@ class LocalSTATool(ToolInstance):
         h.addStretch(1)
         self.wedge.toggled.connect(self.min_tilt.setEnabled)
         self.wedge.toggled.connect(self.max_tilt.setEnabled)
-        g.addWidget(wrow, 7, 0, 1, 4)
+        g.addWidget(wrow, 8, 0, 1, 4)
         self.wedge_average = QCheckBox("Missing wedge compensation (adds _mw)")
         self.wedge_average.setToolTip("Weight the written average by how many particles (and "
                                       "symmetry copies) measured each frequency. Best with many "
                                       "particles or symmetry; slower.")
         self.wedge_average.toggled.connect(self._refresh_name)
-        g.addWidget(self.wedge_average, 8, 0, 1, 4)
+        g.addWidget(self.wedge_average, 9, 0, 1, 4)
         lay.addLayout(g)
         self._symmetry_changed()
 
@@ -321,18 +319,24 @@ class LocalSTATool(ToolInstance):
             return
         self._detected_for = key
         V = float(vol.data.step[0])
+        if artiax_source.is_unset(V):
+            V = artiax_source.DEFAULT_PIXEL
+            self.voxel_spin.setToolTip("The map header says 1 Å (not set): using the default "
+                                       "%g Å" % V)
+        else:
+            self.voxel_spin.setToolTip("From the map: %.4g Å" % V)
         self._set_spin(self.voxel_spin, V)
-        self.voxel_spin.setToolTip("From the map: %.4g Å" % V)
         self.pixel_spin.setEnabled(True)
         how = ""
         if src not in (None, self._STAR):
             P = artiax_source.list_pixel_size(src)
-            self._set_spin(self.pixel_spin, P if P else V)
-            how = "From the ArtiaX list"
-            if P is not None and abs(P - 1.0) < 1e-9 and abs(V - 1.0) > 1e-6:
-                how += " (ArtiaX's default of 1 Å: probably not set)"
-                self._say("ArtiaX pixel size is its default 1 Å: if the particles were picked "
-                          "on this tomogram, set Particle pixel to the voxel size.")
+            if artiax_source.is_unset(P):
+                P = artiax_source.DEFAULT_PIXEL
+                how = ("The ArtiaX list has its default of 1 Å (not set): using the default "
+                       "%g Å" % P)
+            else:
+                how = "From the ArtiaX list"
+            self._set_spin(self.pixel_spin, P)
         elif src == self._STAR:
             blocks = self._star_blocks(self.star_edit.text().strip())
             if blocks is not None:
@@ -354,7 +358,20 @@ class LocalSTATool(ToolInstance):
         self.status.setToolTip(text)
 
     def _is_helical(self):
-        return self.sym.currentText().strip().lower() == "helical"
+        return self.helical.isChecked()
+
+    def _check_symmetry(self):
+        """Tidy the typed symmetry (c4 -> C4) and say at once if it is not a known group."""
+        from .symmetry import parse
+        text = self.sym.text().strip() or "C1"
+        try:
+            name = parse(text)[0]
+        except ValueError as e:
+            self._say(str(e))
+            return
+        if name != self.sym.text():
+            self.sym.setText(name)
+        self._refresh_name()
 
     def _symmetry_changed(self, *args):
         hel = self._is_helical()
@@ -371,9 +388,7 @@ class LocalSTATool(ToolInstance):
     def _symmetry_label(self):
         from .symmetry import Symmetry
         try:
-            if self._is_helical():
-                return Symmetry("helical", 1.0, 0.0, 0.5, self.hpoint.currentText()).label
-            return Symmetry(self.sym.currentText()).label
+            return Symmetry(self.sym.text(), self._is_helical(), 1.0, 0.0, 0.5).label
         except Exception:
             return ""
 
@@ -426,10 +441,9 @@ class LocalSTATool(ToolInstance):
                             shift_range=self.shift_range.value(), iterations=self.iterations.value(),
                             wedge=self.wedge.isChecked(), min_tilt=self.min_tilt.value(),
                             max_tilt=self.max_tilt.value(),
-                            symmetry="helical" if self._is_helical() else self.sym.currentText(),
+                            symmetry=self.sym.text().strip() or "C1", helical=self._is_helical(),
                             helical_rise=self.rise.value(), helical_twist=self.twist.value(),
                             helical_central=self.central.value() / 100.0,
-                            helical_point=self.hpoint.currentText(),
                             wedge_average=self.wedge_average.isChecked())
 
     def _voxel_override(self, vol):

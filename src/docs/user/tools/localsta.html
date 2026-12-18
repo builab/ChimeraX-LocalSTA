@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link href="../userdoc.css" rel="stylesheet" type="text/css">
+<title>Tool: LocalSTA</title>
+</head>
+<body>
+
+<a name="top"></a>
+<h3><a href="../index.html#tools">Tool</a>: LocalSTA</h3>
+
+<p>
+<b>LocalSTA</b> does quick local subtomogram averaging in ChimeraX: it cuts particles out
+of one tomogram, refines their orientations and positions in a small local search, and
+writes the average as a map. It is meant for checking particles while picking, for example
+comparing the average of one filament with another. It is started from
+<b>Tools &rarr; General &rarr; LocalSTA</b>; the command equivalent is
+<a href="../commands/localsta.html"><b>localsta</b></a>.
+</p>
+
+<p class="imgcenter">
+<img class="outline" src="localsta.png" alt="LocalSTA panel">
+</p>
+
+<p>
+Open the tomogram and the particles (with
+<a href="https://github.com/FrangakisLab/ArtiaX" target="_blank">ArtiaX</a>) first;
+optionally open a reference map. Then:
+</p>
+
+<ul>
+<li><b>Particles</b> &ndash; an ArtiaX particle list, or <b>STAR file...</b> to browse to a
+RELION 4 or 5, Warp, or simple one-block STAR file. The poses should already be close:
+there is no global search.
+<li><b>Selected particles only</b> &ndash; use only the particles selected in ArtiaX. The
+name updates as the selection changes.
+<li><b>Tomogram</b> &ndash; the tomogram the particles were picked in.
+<li><b>Voxel size (&Aring;)</b> &ndash; from the map header; 14 &Aring; if the header says
+1 &Aring; (not set).
+<li><b>Particle pixel (&Aring;)</b> &ndash; the pixel size of the particle coordinates. For
+ArtiaX lists it is the list's pixel size, or 14 &Aring; if it is ArtiaX's default of
+1 &Aring;. For STAR files it is read from the file (greyed out for RELION 5 coordinates
+centred in &Aring;ngstrom). Hover over either field to see where its value came from;
+edit it if needed. The <a href="log.html">Log</a> reports how many particles fall inside
+the tomogram and warns if they bunch into a corner, which usually means a wrong pixel size.
+<li><b>Reference</b> &ndash; a map used as the first reference, or <b>None</b> to start
+from the plain average of the particles at their current poses.
+<li><b>Name</b> &ndash; the output is written as <i>name</i><b>.mrc</b> in the
+<a href="../commands/cd.html">current directory</a> and is not opened. The suggested name
+describes the particles, such as <b>tomo1_all564</b>, <b>tomo1_sel40</b> or
+<b>tomo1_tubes1-3_n412</b> (with <b>rlnHelicalTubeID</b>), followed by the symmetry and
+<b>_mw</b> for missing wedge compensation. A name you type is kept until you clear it. An
+existing file is never overwritten.
+<li><b>Keep iterations</b> &ndash; also write <i>name</i><b>_it0.mrc</b> (the starting
+average), <b>_it1.mrc</b>, ...
+</ul>
+
+<p>Parameters:</p>
+<ul>
+<li><b>Box size (voxels)</b> &ndash; cube edge after binning (default 48), about
+1.5&ndash;2 times the particle.
+<li><b>Binning</b> &ndash; integer binning of the tomogram (default 1).
+<li><b>Mask diameter</b> &ndash; soft spherical alignment mask as a fraction of the box
+(default 0.70).
+<li><b>Iterations</b> &ndash; default 2.
+<li><b>Align low-pass (&Aring;)</b> &ndash; highest resolution used for alignment
+(default 40).
+<li><b>Average filter (&Aring;)</b> &ndash; low-pass of the written map (default 30;
+<b>None</b> for unfiltered).
+<li><b>Search &plusmn; (&deg;)</b> and <b>Step (&deg;)</b> &ndash; local rotation search
+(default &plusmn;12&deg; in 4&deg; steps).
+<li><b>Shift &plusmn; (voxels)</b> &ndash; position search (default 2). For filaments, keep
+it below half the repeat.
+<li><b>Symmetry</b> &ndash; typed as in RELION: C1, C4, C9, D2, T, O, I (I1&ndash;I4), with
+RELION's axes (C<i>n</i> about Z). The particles' poses should already put the symmetry
+axis along Z.
+<li><b>Helical (axis along Z)</b> &ndash; also impose helical symmetry, as in RELION's
+helical refinement: <b>Symmetry</b> then gives the C<i>n</i> symmetry around the helix
+axis. <b>Rise (&Aring;)</b> and <b>Twist (&deg;)</b> are per subunit and are not refined;
+<b>Central Z (%)</b> is the part of the box along the axis used (default 50).
+<li><b>Missing wedge, tilt (&deg;)</b> &ndash; when aligning, compare only the frequencies
+each particle measured (tilt axis along Y, default &minus;60&deg; to 60&deg;).
+<li><b>Missing wedge compensation</b> &ndash; write a missing-wedge-weighted average, so
+the wedge does not show as elongation along Z when particles share orientations. With
+symmetry, the symmetry copies fill each other's wedges. Slower; most useful with many
+particles or with symmetry.
+</ul>
+
+<p>
+<b>Run</b> starts the run in the background, so ChimeraX stays usable; <b>Stop</b>
+cancels it. Progress and the result are shown below the buttons and in the Log. Each
+finished run adds a line to <i>tomogram</i><b>_localsta_runs.tsv</b> in the current
+directory, with the particles and all settings used.
+</p>
+
+<p>
+Without half-maps, noise can line up and look like structure: keep the search ranges and
+iterations small, and compare the starting average (<b>Keep iterations</b>,
+<b>_it0</b>) with the last.
+</p>
+
+<hr>
+<address>LocalSTA bundle, December 2026</address>
+</body>
+</html>

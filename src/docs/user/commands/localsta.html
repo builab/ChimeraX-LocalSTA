@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link href="../userdoc.css" rel="stylesheet" type="text/css">
+<title>Command: localsta</title>
+</head>
+<body>
+
+<a name="top"></a>
+<h3><a href="../index.html#commands">Command</a>: localsta</h3>
+
+<h3 class="usage"><a href="usageconventions.html">Usage</a>:
+<br><b>localsta</b> &nbsp;<a href="atomspec.html#hierarchy"><i>tomogram-model</i></a>
+&nbsp;<b>particles</b>&nbsp;<i>ArtiaX-list-model</i> | <b>star</b>&nbsp;<i>file</i>
+&nbsp;<a href="#options"><i>options</i></a>
+</h3>
+
+<p>
+The <b>localsta</b> command does quick local subtomogram averaging: it cuts the particles
+out of one tomogram, refines their orientations and positions in a small local search, and
+writes the average as a map. It is the command form of the
+<a href="../tools/localsta.html"><b>LocalSTA</b></a> tool
+(<b>Tools &rarr; General &rarr; LocalSTA</b>), and is part of the LocalSTA bundle.
+</p>
+
+<p>
+The particles come from an open
+<a href="https://github.com/FrangakisLab/ArtiaX" target="_blank">ArtiaX</a>
+particle list (<b>particles</b>) or from a STAR file (<b>star</b>): RELION 4 or 5, Warp,
+or a simple one-block file with coordinates and angles. The poses should already be close
+(within about the search range): there is no global search.
+</p>
+
+<p>
+The average is written as <i>name</i><b>.mrc</b> in the
+<a href="cd.html">current directory</a>; it is not opened. An existing file is never
+overwritten (<b>_2</b>, <b>_3</b>, ... is added). Each run adds a line to
+<i>tomogram</i><b>_localsta_runs.tsv</b> in the same directory, with the particles and all
+settings used. Progress goes to the status line and the <a href="../tools/log.html">Log</a>;
+the run is in the background, so ChimeraX stays usable.
+</p>
+
+<p>Examples:</p>
+<blockquote><pre>
+localsta #1 particles #3 selectedOnly true
+localsta #1 particles #3 name outer_A keepIterations true
+localsta #1 star particles.star reference #2 iterations 3 angStep 3
+localsta #1 particles #3 symmetry C9 wedgeCompensation true
+localsta #1 particles #3 symmetry C2 helical true rise 82 twist -0.62 centralZ 50
+</pre></blockquote>
+
+<a name="options"></a>
+<p class="nav">
+[<a href="#top">back to top: localsta</a>]
+</p>
+<h3>Options</h3>
+
+<h4>Particles and output</h4>
+<blockquote>
+<a name="particles"></a>
+<b>particles</b> &nbsp;<i>ArtiaX-list-model</i>
+<br>
+An ArtiaX particle list open in ChimeraX.
+</blockquote>
+<blockquote>
+<a name="selectedOnly"></a>
+<b>selectedOnly</b> &nbsp;true&nbsp;|&nbsp;<b>false</b>
+<br>
+Use only the particles selected in ArtiaX.
+</blockquote>
+<blockquote>
+<a name="star"></a>
+<b>star</b> &nbsp;<i>file</i>
+<br>
+Read the particles from a STAR file instead of an ArtiaX list.
+</blockquote>
+<blockquote>
+<a name="tomoName"></a>
+<b>tomoName</b> &nbsp;<i>name</i>
+<br>
+Which tomogram's particles to use (<b>rlnTomoName</b>). Needed only if the STAR file
+holds particles of several tomograms; the error message lists the names.
+</blockquote>
+<blockquote>
+<a name="reference"></a>
+<b>reference</b> &nbsp;<i>map-model</i>
+<br>
+Map used as the first reference (resampled to the run's grid). Without it, the first
+reference is the plain average of the particles at their starting poses.
+</blockquote>
+<blockquote>
+<a name="name"></a>
+<b>name</b> &nbsp;<i>text</i>
+<br>
+Output name (<i>name</i>.mrc). By default it is made from the tomogram, the particles
+and the settings: <b>tomo1_all564</b>, <b>tomo1_sel40</b>, <b>tomo1_tubes1-3_n412</b>
+(particles with <b>rlnHelicalTubeID</b>), followed by the symmetry
+(<b>_C9</b>, <b>_helical_C2</b>; nothing for C1) and <b>_mw</b> with
+<b>wedgeCompensation true</b>.
+</blockquote>
+<blockquote>
+<a name="keepIterations"></a>
+<b>keepIterations</b> &nbsp;true&nbsp;|&nbsp;<b>false</b>
+<br>
+Also write <i>name</i><b>_it0.mrc</b> (the starting average), <b>_it1.mrc</b>, ...
+</blockquote>
+
+<h4>Pixel sizes</h4>
+<blockquote>
+<a name="voxelSize"></a>
+<b>voxelSize</b> &nbsp;<i>&Aring;</i>
+<br>
+Voxel size of the tomogram. By default from the map; 14 &Aring; if the map header says
+1 &Aring; (not set).
+</blockquote>
+<blockquote>
+<a name="coordPixelSize"></a>
+<b>coordPixelSize</b> &nbsp;<i>&Aring;</i>
+<br>
+Pixel size of the particle coordinates (origins). By default: for ArtiaX lists, the
+list's pixel size, or 14 &Aring; if it is ArtiaX's default of 1 &Aring;; for STAR files,
+<b>rlnTomoTiltSeriesPixelSize</b>, else <b>rlnImagePixelSize</b>, else the voxel size.
+Not used for RELION 5 coordinates centred in &Aring;ngstrom.
+The Log reports how many particles fall inside the tomogram, and warns if they bunch
+into a corner (usually a wrong pixel size).
+</blockquote>
+
+<h4>Alignment</h4>
+<blockquote>
+<a name="box"></a>
+<b>box</b> &nbsp;<i>N</i>
+<br>
+Cube edge in voxels, after binning (default <b>48</b>); about 1.5&ndash;2 times the particle.
+</blockquote>
+<blockquote>
+<a name="bin"></a>
+<b>bin</b> &nbsp;<i>N</i>
+<br>
+Integer binning of the tomogram before cutting the cubes (default <b>1</b>).
+</blockquote>
+<blockquote>
+<a name="mask"></a>
+<b>mask</b> &nbsp;<i>fraction</i>
+<br>
+Diameter of the soft spherical alignment mask as a fraction of the box (default <b>0.7</b>).
+</blockquote>
+<blockquote>
+<a name="lowpass"></a>
+<b>lowpass</b> &nbsp;<i>&Aring;</i>
+<br>
+Highest resolution used for alignment (default <b>40</b>).
+</blockquote>
+<blockquote>
+<a name="angRange"></a>
+<b>angRange</b> &nbsp;<i>degrees</i>
+<br>
+Search radius around each particle's orientation (default <b>12</b>).
+</blockquote>
+<blockquote>
+<a name="angStep"></a>
+<b>angStep</b> &nbsp;<i>degrees</i>
+<br>
+Step of the rotation search (default <b>4</b>: 123 rotations; 3&deg; gives 257 and takes
+about twice as long).
+</blockquote>
+<blockquote>
+<a name="shiftRange"></a>
+<b>shiftRange</b> &nbsp;<i>voxels</i>
+<br>
+Search radius for the position (default <b>2</b>). For filaments, keep it below half the
+repeat so particles cannot slide onto their neighbour's repeat.
+</blockquote>
+<blockquote>
+<a name="iterations"></a>
+<b>iterations</b> &nbsp;<i>N</i>
+<br>
+Number of iterations (default <b>2</b>).
+</blockquote>
+<blockquote>
+<a name="wedge"></a>
+<b>wedge</b> &nbsp;<b>true</b>&nbsp;|&nbsp;false
+&nbsp;&nbsp;<b>minTilt</b> &nbsp;<i>degrees</i>
+&nbsp;&nbsp;<b>maxTilt</b> &nbsp;<i>degrees</i>
+<br>
+Compare only the frequencies each particle measured (its missing wedge, tilt axis along Y)
+when aligning; tilt range default <b>&minus;60</b> to <b>60</b>.
+</blockquote>
+<blockquote>
+<a name="threads"></a>
+<b>threads</b> &nbsp;<i>N</i>
+<br>
+Number of CPU threads (default <b>0</b>, all cores).
+</blockquote>
+
+<h4>Symmetry</h4>
+<blockquote>
+<a name="symmetry"></a>
+<b>symmetry</b> &nbsp;<i>group</i>
+<br>
+Point-group symmetry imposed on every reference and on the written average, named as in
+RELION: <b>C</b><i>n</i>, <b>D</b><i>n</i>, <b>T</b>, <b>O</b>, <b>I</b> (= I2; also
+I1, I3, I4); default <b>C1</b>. The axes are RELION's (C<i>n</i> about Z, D<i>n</i>
+adds a 2-fold about X), so an average made with <b>symmetry C9</b> lines up with a RELION
+map refined with <b>--sym C9</b>. The particles' poses should already put the symmetry
+axis along Z. Groups with mirrors are refused.
+</blockquote>
+<blockquote>
+<a name="helical"></a>
+<b>helical</b> &nbsp;true&nbsp;|&nbsp;<b>false</b>
+&nbsp;&nbsp;<b>rise</b> &nbsp;<i>&Aring;</i>
+&nbsp;&nbsp;<b>twist</b> &nbsp;<i>degrees</i>
+&nbsp;&nbsp;<b>centralZ</b> &nbsp;<i>percent</i>
+<br>
+Also impose helical symmetry, axis along Z, as in RELION's helical refinement: the
+<b>symmetry</b> option then gives the C<i>n</i> symmetry around the helix axis.
+<b>rise</b> and <b>twist</b> are per subunit and are not refined; a positive twist with a
+positive rise is right-handed. Only the central <b>centralZ</b> percent of the box along Z
+is used (default <b>50</b>), like RELION's <b>--helical_z_percentage</b>.
+</blockquote>
+
+<h4>Written average</h4>
+<blockquote>
+<a name="avgLowpass"></a>
+<b>avgLowpass</b> &nbsp;<i>&Aring;</i>
+<br>
+Low-pass filter of the written maps (default <b>30</b>; <b>0</b> for none).
+</blockquote>
+<blockquote>
+<a name="wedgeCompensation"></a>
+<b>wedgeCompensation</b> &nbsp;true&nbsp;|&nbsp;<b>false</b>
+<br>
+Write a missing-wedge-compensated average: each Fourier component is divided by the number
+of particles (and, with point-group symmetry, symmetry copies) that measured it, so the
+wedge does not show as elongation along Z when the particles share orientations.
+Components measured by fewer than 30% of them are divided by 30% instead, so a few noisy
+measurements are not amplified. Only the written maps are compensated, not the references
+used for alignment. Adds <b>_mw</b> to the default name; slower, most useful with many
+particles or with symmetry.
+</blockquote>
+
+<h3>Caveat</h3>
+<p>
+There are no half-maps: particles are aligned to their own average, so noise can line up
+and look like structure. Keep the search ranges and iterations small, compare the starting
+average (<b>keepIterations true</b>, file <b>_it0</b>) with the last, and for a control
+run the same settings on random positions.
+</p>
+
+<hr>
+<address>LocalSTA bundle, December 2026</address>
+</body>
+</html>
