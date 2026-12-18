@@ -216,6 +216,18 @@ anisotropic. With random orientations the two averages are about the same.
 5. The written map is that average, or the missing-wedge-compensated one, low-passed to the
    average filter.
 
+## Benchmark (real data)
+
+Tomogram T_202_ts_003 at 14 Å/voxel, 557 particles, C1, box 64, mask 0.8, search ±12° in
+4° steps, shift ±2 voxels, 2 iterations, in ChimeraX:
+
+| Missing wedge compensation | Time |
+|---|---|
+| off | 435 s |
+| on (`_mw`) | 441 s |
+
+Compensation adds only a few seconds and gives the better average with this many particles.
+
 ## Tests (synthetic data, see `tests/`)
 
 A tomogram with 306 copies of an asymmetric 300 Å object at 10 Å/voxel, a ±60° missing
