@@ -93,8 +93,8 @@ class Job:
         n = len(find_particle_block(self._blocks).rows)
         from .symmetry import Symmetry
         o = self.options
-        self._sym = Symmetry(o.symmetry, o.helical_rise, o.helical_twist, o.helical_central,
-                             o.helical_point)                     # checks the input early
+        self._sym = Symmetry(o.symmetry, o.helical, o.helical_rise, o.helical_twist,
+                             o.helical_central)                   # checks the input early
         if not self.name:
             self.name = naming.default_name(self.prefix, n, self.selected_only, tubes,
                                             suffix="_".join(

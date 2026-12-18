@@ -302,16 +302,21 @@ def main():
     pump(t.job, app)
     print("stopped ->", t.status.text())
 
-    # symmetry
-    t.sym.setCurrentText("C3")
-    print("C3: name %s; helical fields shown %s" % (t.name_edit.text(), t.rise.isVisible()))
+    # symmetry: typed as in RELION, plus a Helical checkbox
+    t.sym.setText("c5")
+    t._check_symmetry()
+    print("typed c5: box %s; name %s; helical fields shown %s" % (
+        t.sym.text(), t.name_edit.text(), t.rise.isVisible()))
+    t.sym.setText("C3")
+    t._check_symmetry()
     t.wedge_average.setChecked(True)
     print("C3 + missing wedge compensation: name %s ->" % t.name_edit.text(), run())
     t.wedge_average.setChecked(False)
-    t.sym.setCurrentText("Helical")
+    t.sym.setText("C2")
+    t._check_symmetry()
+    t.helical.setChecked(True)
     t.rise.setValue(40.0)
     t.twist.setValue(-22.5)
-    t.hpoint.setCurrentText("C2")
     print("helical: name %s; helical fields shown %s; central Z %g%%" % (
         t.name_edit.text(), t.rise.isVisible(), t.central.value()))
     print("helical ->", run())
@@ -320,10 +325,15 @@ def main():
     app.processEvents()
     w.grab().save(os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel_helical.png"))
     print("helical panel %d x %d px" % (w.width(), w.height()))
-    t.sym.setCurrentText("X5")
+    t.sym.setText("D2")
     t._run()
-    print("bad symmetry ->", t.status.text())
-    t.sym.setCurrentText("C1")
+    print("helical with D2 ->", t.status.text())
+    t.helical.setChecked(False)
+    t.sym.setText("D2h")
+    t._check_symmetry()
+    print("typed D2h ->", t.status.text())
+    t.sym.setText("C1")
+    t._check_symmetry()
     print("back to C1: name", t.name_edit.text())
 
     # STAR file input

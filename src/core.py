@@ -43,11 +43,11 @@ class Options:
         self.tomo_name = None        # rlnTomoName to use if the STAR holds several
         self.coord_apix = None       # pixel size of rlnCoordinateX/Y/Z and rlnOriginX/Y/Z
         self.threads = 0             # 0: all cores
-        self.symmetry = "C1"         # Cn, Dn, T, O, I (I1-I4) or "helical"
+        self.symmetry = "C1"         # RELION point group: Cn, Dn, T, O, I (I1-I4)
+        self.helical = False         # also impose a helix (axis Z); symmetry is then Cn about it
         self.helical_rise = None     # A
         self.helical_twist = None    # deg
         self.helical_central = 0.5   # fraction of the box along Z used for helical symmetry
-        self.helical_point = "C1"    # Cn around the helix axis
         self.wedge_average = False   # missing-wedge-weighted averages for the written maps
         for k, v in kw.items():
             if not hasattr(self, k):
@@ -396,8 +396,8 @@ class LocalSTA:
             p.P = (F[self.k_flat] * self.Wk).astype(np.complex64)
 
         from .symmetry import Symmetry
-        self.sym = Symmetry(o.symmetry, o.helical_rise, o.helical_twist, o.helical_central,
-                            o.helical_point)
+        self.sym = Symmetry(o.symmetry, o.helical, o.helical_rise, o.helical_twist,
+                            o.helical_central)
 
         self.reference = None
         if reference is not None:

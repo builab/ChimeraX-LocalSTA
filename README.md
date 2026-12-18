@@ -83,7 +83,7 @@ localsta #1 particles #3 selectedOnly true            # selected particles of Ar
 localsta #1 particles #3 name outer_A keepIterations true
 localsta #1 star particles.star reference #2 iterations 2 angStep 4
 localsta #1 particles #3 symmetry C9 wedgeCompensation true
-localsta #1 particles #3 symmetry helical rise 82 twist -0.62 centralZ 50
+localsta #1 particles #3 helical true rise 82 twist -0.62 centralZ 50
 ```
 
 ## Parameters
@@ -108,11 +108,11 @@ localsta #1 particles #3 symmetry helical rise 82 twist -0.62 centralZ 50
 | Step (°) / `angStep` | 4 | Step of the search grid (3° is about twice as slow: 257 rotations instead of 123) |
 | Shift ± (voxels) / `shiftRange` | 2 | Search radius for the position |
 | Missing wedge, tilt (°) / `wedge`, `minTilt`, `maxTilt` | on, −60…60 | Compare only measured frequencies when aligning (tilt axis along Y) |
-| Symmetry / `symmetry` | C1 | `C9`, `D2`, `T`, `O`, `I` (= `I2`; also `I1`, `I3`, `I4`), or `helical` |
+| Symmetry / `symmetry` | C1 | Typed as in RELION: `C4`, `C9`, `D2`, `T`, `O`, `I` (= `I2`; also `I1`, `I3`, `I4`). With Helical: Cn around the helix axis |
+| Helical / `helical` | off | Also impose helical symmetry (axis along Z) |
 | Rise (Å) / `rise` | — | Helical: rise per subunit (fixed, not refined) |
 | Twist (°) / `twist` | — | Helical: twist per subunit; positive = right-handed (RELION) |
 | Central Z (%) / `centralZ` | 50 | Helical: part of the box along the axis used to impose the symmetry |
-| Point symmetry / `helicalPoint` | C1 | Helical: Cn around the helix axis |
 | Missing wedge compensation / `wedgeCompensation` | off | Weight the written average by how many particles measured each frequency |
 | — / `tomoName` | — | Command only: which tomogram, if a STAR file holds several |
 
@@ -156,12 +156,15 @@ below half the repeat, or particles can slide onto their neighbour's repeat. For
 
 ### Symmetry
 
-Point groups follow RELION: Cn about Z, Dn adds a 2-fold about X, and T, O and I use
-RELION's axes, so a map refined in RELION with `--sym C9` lines up with a LocalSTA average
-made with symmetry C9. For helical symmetry the axis is Z; the rise and twist are used as
-given (not refined), and only the central part of the box along Z (50% by default) is used,
-as in RELION's `--helical_z_percentage`. A Cn point symmetry around the helix axis can be
-added. The symmetry goes into the default name (`tomo1_all412_C9`,
+Type the symmetry as in RELION's symmetry box (any order: `C4`, `C13`, `D6`, `I3`;
+lower case is fine). Point groups follow RELION: Cn about Z, Dn adds a 2-fold about X, and
+T, O and I use RELION's axes, so a map refined in RELION with `--sym C9` lines up with a
+LocalSTA average made with symmetry C9. Groups with mirrors (Cs, Dnh, ...) are refused.
+
+Tick *Helical* to add helical symmetry, as in RELION's helical refinement: the axis is Z,
+and the symmetry box then gives the Cn symmetry around the helix axis (C1 for none). The
+rise and twist are used as given (not refined), and only the central part of the box along
+Z (50% by default) is used, as in RELION's `--helical_z_percentage`. The symmetry goes into the default name (`tomo1_all412_C9`,
 `tomo1_tubes1-3_n90_helical`); C1 adds nothing. *Missing wedge compensation* adds `_mw`
 (`tomo1_all412_C9_mw`).
 

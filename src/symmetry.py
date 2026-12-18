@@ -66,7 +66,10 @@ def parse(text):
         return t, _close(gens)
     if t in _GEN:
         return t, _close([axis_rotation(ax, 360.0 / order) for order, ax in _GEN[t]])
-    raise ValueError("Unknown symmetry %r: use Cn, Dn, T, O, I (I1-I4) or Helical." % text)
+    if re.fullmatch(r"(C[IS]|C\d+[VH]|S\d+|D\d+[VH]|T[HD]|OH|IH|I\d?[HN])", t):
+        raise ValueError("Symmetry %s includes mirrors or inversion, which a protein cannot "
+                         "have: use Cn, Dn, T, O or I." % text.strip())
+    raise ValueError("Unknown symmetry %r: use Cn, Dn, T, O or I (I1-I4), as in RELION." % text)
 
 
 def _sample(vol, coords):
@@ -126,17 +129,18 @@ def helical_symmetrize(vol, apix, rise, twist, central=0.5):
 class Symmetry:
     """What to impose on averages: point-group rotations, and optionally a helix."""
 
-    def __init__(self, text="C1", rise=None, twist=None, central=0.5, helical_point="C1"):
-        self.helical = (text or "").strip().lower() == "helical"
+    def __init__(self, point="C1", helical=False, rise=None, twist=None, central=0.5):
+        """point: RELION point group (C1, C4, D2, T, O, I, I1-I4...). helical: also impose a
+        helix (axis Z); the point group is then the symmetry around the helix axis (Cn), as in
+        RELION's helical refinement."""
+        self.helical = bool(helical)
+        self.point_name, self.ops = parse(point or "C1")
         if self.helical:
             if rise is None or twist is None:
                 raise ValueError("Helical symmetry needs a rise and a twist.")
             self.rise, self.twist, self.central = float(rise), float(twist), float(central)
-            self.point_name, self.ops = parse(helical_point or "C1")
             if not re.fullmatch(r"C\d+", self.point_name):
-                raise ValueError("Around a helix only Cn point symmetry is allowed.")
-        else:
-            self.point_name, self.ops = parse(text)
+                raise ValueError("With helical symmetry only Cn is allowed around the helix axis.")
         self.is_identity = not self.helical and len(self.ops) == 1
 
     @property
