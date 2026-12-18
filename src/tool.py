@@ -184,6 +184,7 @@ class LocalSTATool(ToolInstance):
         self.wedge_average.setToolTip("Weight the written average by how many particles (and "
                                       "symmetry copies) measured each frequency. Best with many "
                                       "particles or symmetry; slower.")
+        self.wedge_average.setChecked(True)
         self.wedge_average.toggled.connect(self._refresh_name)
         g.addWidget(self.wedge_average, 9, 0, 1, 4)
         lay.addLayout(g)

@@ -48,7 +48,7 @@ class Options:
         self.helical_rise = None     # A
         self.helical_twist = None    # deg
         self.helical_central = 0.5   # fraction of the box along Z used for helical symmetry
-        self.wedge_average = False   # missing-wedge-weighted averages for the written maps
+        self.wedge_average = True    # missing-wedge-weighted averages for the written maps
         for k, v in kw.items():
             if not hasattr(self, k):
                 raise TypeError("unknown option %r" % k)

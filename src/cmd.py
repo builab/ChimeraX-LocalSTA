@@ -17,7 +17,7 @@ def localsta(session, volume, star=None, particles=None, selected_only=False, re
              lowpass=40.0, avg_lowpass=30.0, ang_range=12.0, ang_step=4.0, shift_range=2.0,
              iterations=2, wedge=True, min_tilt=-60.0, max_tilt=60.0, coord_pixel_size=None,
              voxel_size=None, threads=0, symmetry="C1", rise=None, twist=None, central_z=50.0,
-             helical=False, wedge_compensation=False):
+             helical=False, wedge_compensation=True):
     """Quick local subtomogram averaging."""
     from . import artiax_source, core, runner
     if particles is not None and not artiax_source.is_particle_list(particles):
