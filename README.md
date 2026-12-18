@@ -62,7 +62,7 @@ fall inside the tomogram and which voxels they span.
 field to see where its value came from, and edit if needed:
 
 - **Voxel size (Å):** from the tomogram.
-- **Particle origin pixel size (Å):** the pixel size of the particle coordinates. It comes
+- **Particle pixel (Å):** the pixel size of the particle coordinates (origins). It comes
   from:
   - for ArtiaX lists, the list's pixel size. ArtiaX uses 1 Å unless it was set when the
     list was opened, and the panel tells you when that default is in use;
@@ -70,7 +70,7 @@ field to see where its value came from, and edit if needed:
     voxel size;
   - not needed (greyed out) for RELION 5's centred coordinates in Å.
 
-  **= voxel** sets it to the voxel size, for coordinates picked on this tomogram.
+  For coordinates picked on this tomogram, it equals the voxel size.
 
 If the particles fall outside the tomogram or bunch into a corner, the Log warns: check the
 pixel sizes. Edited values are kept until you choose different particles or a different
@@ -93,7 +93,7 @@ localsta #1 particles #3 symmetry helical rise 82 twist -0.62 centralZ 50
 | Particles / `particles` | — | An open ArtiaX particle list |
 | Selected particles only / `selectedOnly` | off | ArtiaX lists: only the selected particles |
 | STAR file / `star` | — | RELION 4/5, Warp, or a simple one-block STAR file (instead of `particles`) |
-| Particle origin pixel size (Å) / `coordPixelSize` | detected | Pixel size of the particle coordinates |
+| Particle pixel (Å) / `coordPixelSize` | detected | Pixel size of the particle coordinates |
 | Voxel size (Å) / `voxelSize` | from the map | Overrides the tomogram's voxel size |
 | Reference / `reference` | none | Map used as the first reference; else the average at the starting poses |
 | Name / `name` | suggested | Output name: `<name>.mrc` |

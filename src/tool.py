@@ -90,13 +90,9 @@ class LocalSTATool(ToolInstance):
         g.addWidget(QLabel("Voxel size (Å)"), 4, 0)
         self.voxel_spin = num(0.0001, 10000.0, 1.0, 0.1, 4, 80)
         g.addWidget(self.voxel_spin, 4, 1)
-        g.addWidget(QLabel("Particle origin pixel size (Å)"), 5, 0)
+        g.addWidget(QLabel("Particle pixel (Å)"), 5, 0)
         self.pixel_spin = num(0.0001, 10000.0, 1.0, 0.1, 4, 80)
         g.addWidget(self.pixel_spin, 5, 1)
-        self.use_voxel = QPushButton("= voxel")
-        self.use_voxel.setToolTip("Coordinates are in pixels of this tomogram")
-        self.use_voxel.clicked.connect(lambda: self.pixel_spin.setValue(self.voxel_spin.value()))
-        g.addWidget(self.use_voxel, 5, 2)
 
         self.ref_menu = QComboBox()
         full_row(6, "Reference", self.ref_menu)
@@ -328,7 +324,6 @@ class LocalSTATool(ToolInstance):
         self._set_spin(self.voxel_spin, V)
         self.voxel_spin.setToolTip("From the map: %.4g Å" % V)
         self.pixel_spin.setEnabled(True)
-        self.use_voxel.setEnabled(True)
         how = ""
         if src not in (None, self._STAR):
             P = artiax_source.list_pixel_size(src)
@@ -336,8 +331,8 @@ class LocalSTATool(ToolInstance):
             how = "From the ArtiaX list"
             if P is not None and abs(P - 1.0) < 1e-9 and abs(V - 1.0) > 1e-6:
                 how += " (ArtiaX's default of 1 Å: probably not set)"
-                self._say("ArtiaX pixel size is its default 1 Å: press '= voxel' if the "
-                          "particles were picked on this tomogram.")
+                self._say("ArtiaX pixel size is its default 1 Å: if the particles were picked "
+                          "on this tomogram, set Particle pixel to the voxel size.")
         elif src == self._STAR:
             blocks = self._star_blocks(self.star_edit.text().strip())
             if blocks is not None:
@@ -347,7 +342,6 @@ class LocalSTATool(ToolInstance):
                     P, how = V, "Could not read the STAR: %s" % e
                 if P is None:
                     self.pixel_spin.setEnabled(False)
-                    self.use_voxel.setEnabled(False)
                 else:
                     self._set_spin(self.pixel_spin, P)
                 how = how[0].upper() + how[1:]

@@ -261,7 +261,7 @@ def main():
     print("detected: voxel %.4g A; particle pixel %.4g A (%s)" % (
         t.voxel_spin.value(), t.pixel_spin.value(), t.pixel_spin.toolTip()))
     print("status hint:", t.status.text())
-    t.use_voxel.click()
+    t.pixel_spin.setValue(t.voxel_spin.value())
     print("name (all):", t.name_edit.text())
 
     def select(mask):
