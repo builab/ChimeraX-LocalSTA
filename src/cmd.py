@@ -14,8 +14,8 @@ from chimerax.map import MapArg
 
 def localsta(session, volume, star=None, particles=None, selected_only=False, reference=None,
              name=None, keep_iterations=False, tomo_name=None, box=48, bin=1, mask=0.7,
-             lowpass=40.0, avg_lowpass=30.0, ang_range=12.0, ang_step=3.0, shift_range=2.0,
-             iterations=3, wedge=True, min_tilt=-60.0, max_tilt=60.0, coord_pixel_size=None,
+             lowpass=40.0, avg_lowpass=30.0, ang_range=12.0, ang_step=4.0, shift_range=2.0,
+             iterations=2, wedge=True, min_tilt=-60.0, max_tilt=60.0, coord_pixel_size=None,
              voxel_size=None, threads=0, symmetry="C1", rise=None, twist=None, central_z=50.0,
              helical_point="C1", wedge_compensation=False):
     """Quick local subtomogram averaging."""

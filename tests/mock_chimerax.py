@@ -372,7 +372,8 @@ def main():
     w.resize(w.sizeHint())
     app.processEvents()
     w.grab().save(os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel.png"))
-    print("panel size %d x %d px, saved panel.png" % (w.width(), w.height()))
+    print("panel size %d x %d px, saved panel.png; minimum %d x %d" % (
+        w.width(), w.height(), w.minimumSizeHint().width(), w.minimumSizeHint().height()))
     t.delete()
 
 

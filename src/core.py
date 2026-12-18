@@ -34,9 +34,9 @@ class Options:
         self.lowpass = 40.0          # alignment low-pass (A)
         self.avg_lowpass = 30.0      # low-pass of the saved averages (A); None or 0: unfiltered
         self.ang_range = 12.0        # search radius around each orientation (deg)
-        self.ang_step = 3.0          # angular step (deg)
+        self.ang_step = 4.0          # angular step (deg)
         self.shift_range = 2.0       # shift search radius (voxels after binning)
-        self.iterations = 3
+        self.iterations = 2
         self.wedge = True            # compare only measured frequencies when aligning
         self.min_tilt = -60.0
         self.max_tilt = 60.0
@@ -176,9 +176,20 @@ def _interp_complex(cube, coords, half):
     return out.reshape(coords.shape[:-1])
 
 
+try:                                    # ChimeraX ships scipy; its C interpolation is faster
+    from scipy.ndimage import map_coordinates as _map_coordinates
+except ImportError:                     # pragma: no cover
+    _map_coordinates = None
+
+
 def _interp_real(vol, coords):
     """Trilinear interpolation of a real volume [z, y, x] at coords (..., 3) (x, y, z) voxels;
     zero outside."""
+    if _map_coordinates is not None and vol.dtype in (np.float32, np.float64):
+        c = coords.reshape(-1, 3)
+        out = _map_coordinates(vol, c[:, ::-1].T, order=1, mode="grid-constant", cval=0.0,
+                               prefilter=False, output=np.float32)
+        return out.reshape(coords.shape[:-1])
     nz, ny, nx = vol.shape
     c = coords.reshape(-1, 3)
     f = np.floor(c).astype(np.int64)

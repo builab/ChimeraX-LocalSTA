@@ -85,9 +85,9 @@ def main():
     ap.add_argument("--pure-noise", action="store_true", help="no particles at all (bias test)")
     ap.add_argument("--threads", type=int, default=0)
     ap.add_argument("--lowpass", type=float, default=40.0)
-    ap.add_argument("--iterations", type=int, default=3)
+    ap.add_argument("--iterations", type=int, default=2)
     ap.add_argument("--ang-range", type=float, default=12.0)
-    ap.add_argument("--ang-step", type=float, default=3.0)
+    ap.add_argument("--ang-step", type=float, default=4.0)
     ap.add_argument("--shift-range", type=float, default=2.0)
     ap.add_argument("--npart", type=int, default=0, help="use only this many particles in the STAR")
     ap.add_argument("--reference", choices=["none", "truth"], default="none",
