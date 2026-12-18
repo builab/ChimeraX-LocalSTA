@@ -92,7 +92,9 @@ class Job:
                              o.helical_point)                     # checks the input early
         if not self.name:
             self.name = naming.default_name(self.prefix, n, self.selected_only, tubes,
-                                            suffix=self._sym.label)
+                                            suffix="_".join(
+                                                p for p in (self._sym.label,
+                                                            "mw" if o.wedge_average else "") if p))
         self.stem = naming.unique_stem(self.folder, naming.clean(self.name))
         self._tubes = naming.tube_label(tubes) if tubes else ""
         self._t0 = time.time()

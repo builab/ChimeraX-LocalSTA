@@ -306,7 +306,7 @@ def main():
     t.sym.setCurrentText("C3")
     print("C3: name %s; helical fields shown %s" % (t.name_edit.text(), t.rise.isVisible()))
     t.wedge_average.setChecked(True)
-    print("C3 + missing wedge compensation ->", run())
+    print("C3 + missing wedge compensation: name %s ->" % t.name_edit.text(), run())
     t.wedge_average.setChecked(False)
     t.sym.setCurrentText("Helical")
     t.rise.setValue(40.0)
