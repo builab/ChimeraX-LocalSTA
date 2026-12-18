@@ -18,7 +18,8 @@ text = """LocalSTA: quick local subtomogram averaging in ChimeraX.
 
 Tools > General > LocalSTA: choose an ArtiaX particle list (optionally only the selected
 particles) or a STAR file, the tomogram and optionally a reference map. Particles are
-aligned locally (default +-12 deg in 3 deg steps) for a few iterations and the average is
+aligned locally (default +-12 deg in 4 deg steps, 2 iterations), with optional
+symmetry (Cn, Dn, T, O, I or helical), and the average is
 written as <name>.mrc in the current directory, where <name> describes the particles used
 (e.g. tomo1_tubes1-3_n412). Each run is recorded in <tomogram>_localsta_runs.tsv.
 
