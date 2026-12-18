@@ -358,8 +358,9 @@ def main():
     starmod.write_star(sub, blocks)
     eng = core.LocalSTA(tomo.full_matrix(), a, starmod.read_star(sub), core.Options(iterations=2),
                         log=lambda m: None)
-    star_avg = core.lowpass_map(eng.run(), a, 30.0)
-    art_avg = mrcio.read_mrc(os.path.join(work, "tomo1_tubes1-3_n30.mrc"))[0]
+    eng.run()
+    star_avg = core.lowpass_map(eng.weighted_average(), a, 30.0)    # compensation is the default
+    art_avg = mrcio.read_mrc(os.path.join(work, "tomo1_tubes1-3_n30_mw.mrc"))[0]
     print("ArtiaX selection vs STAR subset: max |difference| = %.2e (map RMS %.2e)"
           % (np.abs(art_avg - star_avg).max(), star_avg.std()))
 

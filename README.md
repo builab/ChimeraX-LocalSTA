@@ -86,7 +86,7 @@ The same from the command line:
 localsta #1 particles #3 selectedOnly true            # selected particles of ArtiaX list #3
 localsta #1 particles #3 name outer_A keepIterations true
 localsta #1 star particles.star reference #2 iterations 2 angStep 4
-localsta #1 particles #3 symmetry C9 wedgeCompensation true
+localsta #1 particles #3 symmetry C9 wedgeCompensation false
 localsta #1 particles #3 helical true rise 82 twist -0.62 centralZ 50
 ```
 
@@ -117,7 +117,7 @@ localsta #1 particles #3 helical true rise 82 twist -0.62 centralZ 50
 | Rise (Å) / `rise` | — | Helical: rise per subunit (fixed, not refined) |
 | Twist (°) / `twist` | — | Helical: twist per subunit; positive = right-handed (RELION) |
 | Central Z (%) / `centralZ` | 50 | Helical: part of the box along the axis used to impose the symmetry |
-| Missing wedge compensation / `wedgeCompensation` | off | Weight the written average by how many particles measured each frequency |
+| Missing wedge compensation / `wedgeCompensation` | on | Weight the written average by how many particles measured each frequency |
 | — / `tomoName` | — | Command only: which tomogram, if a STAR file holds several |
 
 ## STAR files
@@ -169,16 +169,16 @@ Tick *Helical* to add helical symmetry, as in RELION's helical refinement: the a
 and the symmetry box then gives the Cn symmetry around the helix axis (C1 for none). The
 rise and twist are used as given (not refined), and only the central part of the box along
 Z (50% by default) is used, as in RELION's `--helical_z_percentage`. The symmetry goes into the default name (`tomo1_all412_C9`,
-`tomo1_tubes1-3_n90_helical`); C1 adds nothing. *Missing wedge compensation* adds `_mw`
-(`tomo1_all412_C9_mw`).
+`tomo1_tubes1-3_n90_helical`); C1 adds nothing. *Missing wedge compensation* (on by default)
+adds `_mw` (`tomo1_all412_C9_mw`).
 
 The symmetry is imposed on each reference, and on the given reference too. The search stays
 local, so each particle keeps its own symmetry copy.
 
 ### Missing wedge compensation
 
-Unticked, the written average is the plain average, and frequencies inside some particles'
-wedges come out weaker. Ticked, each Fourier component is divided by the number of
+On by default. Unticked, the written average is the plain average, and frequencies inside
+some particles' wedges come out weaker. Ticked, each Fourier component is divided by the number of
 particles that measured it, so the wedge no longer shows as elongation along Z when
 particles share orientations (filaments lying in the ice plane, for example). With
 point-group symmetry, each particle is counted once per symmetry copy, so the copies fill
@@ -267,7 +267,7 @@ real signal this effect is small. To guard against it:
 - tick *Keep iterations* and compare the starting average (`_it0`) with the last one;
 - for a control, run the same settings on random positions in the same tomogram.
 
-Without *Missing wedge compensation*, if all particles share similar orientations
+With *Missing wedge compensation* turned off, if all particles share similar orientations
 (filaments lying in the ice plane, for example), the average shows the wedge as elongation
 along Z.
 

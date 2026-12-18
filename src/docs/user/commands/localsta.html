@@ -46,7 +46,7 @@ the run is in the background, so ChimeraX stays usable.
 localsta #1 particles #3 selectedOnly true
 localsta #1 particles #3 name outer_A keepIterations true
 localsta #1 star particles.star reference #2 iterations 3 angStep 3
-localsta #1 particles #3 symmetry C9 wedgeCompensation true
+localsta #1 particles #3 symmetry C9 wedgeCompensation false
 localsta #1 particles #3 symmetry C2 helical true rise 82 twist -0.62 centralZ 50
 </pre></blockquote>
 
@@ -97,7 +97,7 @@ Output name (<i>name</i>.mrc). By default it is made from the tomogram, the part
 and the settings: <b>tomo1_all564</b>, <b>tomo1_sel40</b>, <b>tomo1_tubes1-3_n412</b>
 (particles with <b>rlnHelicalTubeID</b>), followed by the symmetry
 (<b>_C9</b>, <b>_helical_C2</b>; nothing for C1) and <b>_mw</b> with
-<b>wedgeCompensation true</b>.
+<b>wedgeCompensation true</b> (the default).
 </blockquote>
 <blockquote>
 <a name="keepIterations"></a>
@@ -228,7 +228,7 @@ Low-pass filter of the written maps (default <b>30</b>; <b>0</b> for none).
 </blockquote>
 <blockquote>
 <a name="wedgeCompensation"></a>
-<b>wedgeCompensation</b> &nbsp;true&nbsp;|&nbsp;<b>false</b>
+<b>wedgeCompensation</b> &nbsp;<b>true</b>&nbsp;|&nbsp;false
 <br>
 Write a missing-wedge-compensated average: each Fourier component is divided by the number
 of particles (and, with point-group symmetry, symmetry copies) that measured it, so the
