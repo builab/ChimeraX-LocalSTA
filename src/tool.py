@@ -59,22 +59,21 @@ class LocalSTATool(ToolInstance):
             w.setMaximumWidth(width)
             return w
 
-        # --- input: three rows ---
-        # columns: label | menu (stretches) | label | spin | label | spin | button
+        # --- input: one narrow column ---
         g = QGridLayout()
         g.setContentsMargins(2, 0, 2, 0)
         g.setVerticalSpacing(3)
         g.setColumnStretch(1, 1)
 
-        g.addWidget(QLabel("Particles"), 0, 0)
+        def full_row(r, label, w):
+            g.addWidget(QLabel(label), r, 0)
+            g.addWidget(w, r, 1, 1, 2)
+
         self.particles_menu = QComboBox()
-        g.addWidget(self.particles_menu, 0, 1)
-        row = QWidget()
-        h = QHBoxLayout(row)
-        h.setContentsMargins(0, 0, 0, 0)
+        full_row(0, "Particles", self.particles_menu)
         self.selected_only = QCheckBox("Selected particles only")
         self.selected_only.setToolTip("Use only the particles selected in ArtiaX")
-        h.addWidget(self.selected_only)
+        g.addWidget(self.selected_only, 1, 1, 1, 2)
         self.star_row = QWidget()
         hs = QHBoxLayout(self.star_row)
         hs.setContentsMargins(0, 0, 0, 0)
@@ -84,33 +83,29 @@ class LocalSTATool(ToolInstance):
         b.clicked.connect(self._browse_star)
         hs.addWidget(self.star_edit, 1)
         hs.addWidget(b)
-        h.addWidget(self.star_row, 1)
-        g.addWidget(row, 0, 2, 1, 5)
+        g.addWidget(self.star_row, 2, 1, 1, 2)
 
-        g.addWidget(QLabel("Tomogram"), 1, 0)
         self.tomo_menu = QComboBox()
-        g.addWidget(self.tomo_menu, 1, 1)
-        g.addWidget(QLabel("Voxel size (Å)"), 1, 2)
+        full_row(3, "Tomogram", self.tomo_menu)
+        g.addWidget(QLabel("Voxel size (Å)"), 4, 0)
         self.voxel_spin = num(0.0001, 10000.0, 1.0, 0.1, 4, 80)
-        g.addWidget(self.voxel_spin, 1, 3)
-        g.addWidget(QLabel("Particle origin pixel size (Å)"), 1, 4)
+        g.addWidget(self.voxel_spin, 4, 1)
+        g.addWidget(QLabel("Particle origin pixel size (Å)"), 5, 0)
         self.pixel_spin = num(0.0001, 10000.0, 1.0, 0.1, 4, 80)
-        g.addWidget(self.pixel_spin, 1, 5)
+        g.addWidget(self.pixel_spin, 5, 1)
         self.use_voxel = QPushButton("= voxel")
         self.use_voxel.setToolTip("Coordinates are in pixels of this tomogram")
         self.use_voxel.clicked.connect(lambda: self.pixel_spin.setValue(self.voxel_spin.value()))
-        g.addWidget(self.use_voxel, 1, 6)
+        g.addWidget(self.use_voxel, 5, 2)
 
-        g.addWidget(QLabel("Reference"), 2, 0)
         self.ref_menu = QComboBox()
-        g.addWidget(self.ref_menu, 2, 1)
-        g.addWidget(QLabel("Name"), 2, 2)
+        full_row(6, "Reference", self.ref_menu)
         self.name_edit = QLineEdit()
         self.name_edit.setToolTip("The average is written as <name>.mrc in the current directory")
-        g.addWidget(self.name_edit, 2, 3, 1, 3)
+        full_row(7, "Name", self.name_edit)
         self.keep_iterations = QCheckBox("Keep iterations")
         self.keep_iterations.setToolTip("Also write <name>_it0.mrc, _it1.mrc, ...")
-        g.addWidget(self.keep_iterations, 2, 6)
+        g.addWidget(self.keep_iterations, 8, 1, 1, 2)
         lay.addLayout(g)
 
         line = QFrame()
@@ -118,13 +113,13 @@ class LocalSTATool(ToolInstance):
         line.setFrameShadow(QFrame.Shadow.Sunken)
         lay.addWidget(line)
 
-        # --- parameters, four per row ---
+        # --- parameters, two per row ---
         g = QGridLayout()
         g.setContentsMargins(2, 0, 2, 0)
         g.setVerticalSpacing(3)
         g.setHorizontalSpacing(6)
-        for c in (1, 3, 5, 7):
-            g.setColumnStretch(c, 1)
+        g.setColumnStretch(1, 1)
+        g.setColumnStretch(3, 1)
         self.box = num(16, 512, 48, 2)
         self.bin = num(1, 8, 1)
         self.mask = num(0.1, 1.0, 0.7, 0.05, 2)
@@ -149,22 +144,8 @@ class LocalSTATool(ToolInstance):
         self.sym.setMaximumWidth(90)
         self.sym.setToolTip("Cn, Dn, T, O, I (I1-I4) in RELION's axes (Cn about Z), "
                             "or Helical (axis along Z)")
-        cells = [("Box size (voxels)", self.box), ("Binning", self.bin),
-                 ("Mask diameter", self.mask), ("Iterations", self.iterations),
-                 ("Align low-pass (Å)", self.lowpass), ("Average filter (Å)", self.avg_filter),
-                 ("Search ± (°)", self.ang_range), ("Step (°)", self.ang_step),
-                 ("Shift ± (voxels)", self.shift_range), ("Symmetry", self.sym)]
-        for i, (text, w) in enumerate(cells):
-            r, c = divmod(i, 4)
-            g.addWidget(QLabel(text), r, 2 * c)
-            g.addWidget(w, r, 2 * c + 1)
-        # helical: rise and twist finish the symmetry row, then one more row
         self.rise_label, self.rise = QLabel("Rise (Å)"), num(0.1, 10000, 41.0, 0.1, 2)
         self.twist_label, self.twist = QLabel("Twist (°)"), num(-180, 180, 0.0, 0.01, 3)
-        g.addWidget(self.rise_label, 2, 4)
-        g.addWidget(self.rise, 2, 5)
-        g.addWidget(self.twist_label, 2, 6)
-        g.addWidget(self.twist, 2, 7)
         self.central_label, self.central = QLabel("Central Z (%)"), num(5, 100, 50, 5)
         self.hpoint_label = QLabel("Point symmetry")
         self.hpoint = QComboBox()
@@ -173,10 +154,18 @@ class LocalSTATool(ToolInstance):
             self.hpoint.addItem(t)
         self.hpoint.setMaximumWidth(70)
         self.hpoint.setToolTip("Cn around the helix axis (Z)")
-        g.addWidget(self.central_label, 3, 0)
-        g.addWidget(self.central, 3, 1)
-        g.addWidget(self.hpoint_label, 3, 2)
-        g.addWidget(self.hpoint, 3, 3)
+        cells = [(QLabel("Box size (voxels)"), self.box), (QLabel("Binning"), self.bin),
+                 (QLabel("Mask diameter"), self.mask), (QLabel("Iterations"), self.iterations),
+                 (QLabel("Align low-pass (Å)"), self.lowpass),
+                 (QLabel("Average filter (Å)"), self.avg_filter),
+                 (QLabel("Search ± (°)"), self.ang_range), (QLabel("Step (°)"), self.ang_step),
+                 (QLabel("Shift ± (voxels)"), self.shift_range), (QLabel("Symmetry"), self.sym),
+                 (self.rise_label, self.rise), (self.twist_label, self.twist),
+                 (self.central_label, self.central), (self.hpoint_label, self.hpoint)]
+        for i, (label, w) in enumerate(cells):
+            r, c = divmod(i, 2)
+            g.addWidget(label, r, 2 * c)
+            g.addWidget(w, r, 2 * c + 1)
         self._helical_widgets = [self.rise_label, self.rise, self.twist_label, self.twist,
                                  self.central_label, self.central, self.hpoint_label, self.hpoint]
         self.sym.currentTextChanged.connect(self._symmetry_changed)
@@ -193,20 +182,20 @@ class LocalSTATool(ToolInstance):
         h.addWidget(self.min_tilt)
         h.addWidget(QLabel("to"))
         h.addWidget(self.max_tilt)
-        h.addSpacing(16)
-        self.wedge_average = QCheckBox("Missing wedge compensation")
-        self.wedge_average.setToolTip("Weight the written average by how many particles (and "
-                                      "symmetry copies) measured each frequency. Best with many "
-                                      "particles or symmetry; slower.")
-        h.addWidget(self.wedge_average)
         h.addStretch(1)
         self.wedge.toggled.connect(self.min_tilt.setEnabled)
         self.wedge.toggled.connect(self.max_tilt.setEnabled)
-        g.addWidget(wrow, 4, 0, 1, 8)
+        g.addWidget(wrow, 7, 0, 1, 4)
+        self.wedge_average = QCheckBox("Missing wedge compensation (adds _mw)")
+        self.wedge_average.setToolTip("Weight the written average by how many particles (and "
+                                      "symmetry copies) measured each frequency. Best with many "
+                                      "particles or symmetry; slower.")
+        self.wedge_average.toggled.connect(self._refresh_name)
+        g.addWidget(self.wedge_average, 8, 0, 1, 4)
         lay.addLayout(g)
         self._symmetry_changed()
 
-        # --- run: buttons, progress and status on one row ---
+        # --- run ---
         h = QHBoxLayout()
         h.setContentsMargins(0, 2, 0, 0)
         self.run_button = QPushButton("Run")
@@ -218,16 +207,16 @@ class LocalSTATool(ToolInstance):
         self.bar.setRange(0, 1)
         self.bar.setValue(0)
         self.bar.setTextVisible(False)
-        self.bar.setFixedWidth(140)
-        self.status = QLabel("")
-        # long messages are cut, not allowed to widen the panel; the tooltip has them whole
-        self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.status.setMinimumWidth(20)
         h.addWidget(self.run_button)
         h.addWidget(self.stop_button)
-        h.addWidget(self.bar)
-        h.addWidget(self.status, 1)
+        h.addWidget(self.bar, 1)
         lay.addLayout(h)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        # long messages wrap rather than widen the panel
+        self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.status.setMinimumWidth(20)
+        lay.addWidget(self.status)
         lay.addStretch(1)
         # long model names must not make the panel wider
         for m in (self.particles_menu, self.tomo_menu, self.ref_menu):
@@ -379,6 +368,12 @@ class LocalSTATool(ToolInstance):
             w.setVisible(hel)
         self._refresh_name()
 
+    def _name_suffix(self):
+        parts = [self._symmetry_label()]
+        if self.wedge_average.isChecked():
+            parts.append("mw")
+        return "_".join(p for p in parts if p)
+
     def _symmetry_label(self):
         from .symmetry import Symmetry
         try:
@@ -405,14 +400,14 @@ class LocalSTATool(ToolInstance):
                 n = artiax_source.chosen_count(src, sel)
                 tubes = artiax_source.tube_ids(src, sel) if sel else None
                 all_tubes = artiax_source.tube_ids(src, False) if tubes else None
-                name = naming.default_name(prefix, n, sel, tubes, all_tubes, self._symmetry_label())
+                name = naming.default_name(prefix, n, sel, tubes, all_tubes, self._name_suffix())
             else:
                 blocks = self._star_blocks(self.star_edit.text().strip())
                 if blocks is None:
                     return
                 from .star import find_particle_block
                 name = naming.default_name(prefix, len(find_particle_block(blocks).rows), False,
-                                           suffix=self._symmetry_label())
+                                           suffix=self._name_suffix())
         except Exception:
             return
         cur = self.name_edit.text().strip()

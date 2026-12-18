@@ -162,7 +162,8 @@ made with symmetry C9. For helical symmetry the axis is Z; the rise and twist ar
 given (not refined), and only the central part of the box along Z (50% by default) is used,
 as in RELION's `--helical_z_percentage`. A Cn point symmetry around the helix axis can be
 added. The symmetry goes into the default name (`tomo1_all412_C9`,
-`tomo1_tubes1-3_n90_helical`); C1 adds nothing.
+`tomo1_tubes1-3_n90_helical`); C1 adds nothing. *Missing wedge compensation* adds `_mw`
+(`tomo1_all412_C9_mw`).
 
 The symmetry is imposed on each reference, and on the given reference too. The search stays
 local, so each particle keeps its own symmetry copy.
