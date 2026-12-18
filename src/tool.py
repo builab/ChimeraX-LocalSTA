@@ -88,10 +88,10 @@ class LocalSTATool(ToolInstance):
         self.tomo_menu = QComboBox()
         full_row(3, "Tomogram", self.tomo_menu)
         g.addWidget(QLabel("Voxel size (Å)"), 4, 0)
-        self.voxel_spin = num(0.0001, 10000.0, 1.0, 0.1, 4, 80)
+        self.voxel_spin = num(0.0001, 10000.0, 14.0, 0.1, 4, 80)
         g.addWidget(self.voxel_spin, 4, 1)
         g.addWidget(QLabel("Particle pixel (Å)"), 5, 0)
-        self.pixel_spin = num(0.0001, 10000.0, 1.0, 0.1, 4, 80)
+        self.pixel_spin = num(0.0001, 10000.0, 14.0, 0.1, 4, 80)
         g.addWidget(self.pixel_spin, 5, 1)
 
         self.ref_menu = QComboBox()
@@ -321,18 +321,24 @@ class LocalSTATool(ToolInstance):
             return
         self._detected_for = key
         V = float(vol.data.step[0])
+        if artiax_source.is_unset(V):
+            V = artiax_source.DEFAULT_PIXEL
+            self.voxel_spin.setToolTip("The map header says 1 Å (not set): using the default "
+                                       "%g Å" % V)
+        else:
+            self.voxel_spin.setToolTip("From the map: %.4g Å" % V)
         self._set_spin(self.voxel_spin, V)
-        self.voxel_spin.setToolTip("From the map: %.4g Å" % V)
         self.pixel_spin.setEnabled(True)
         how = ""
         if src not in (None, self._STAR):
             P = artiax_source.list_pixel_size(src)
-            self._set_spin(self.pixel_spin, P if P else V)
-            how = "From the ArtiaX list"
-            if P is not None and abs(P - 1.0) < 1e-9 and abs(V - 1.0) > 1e-6:
-                how += " (ArtiaX's default of 1 Å: probably not set)"
-                self._say("ArtiaX pixel size is its default 1 Å: if the particles were picked "
-                          "on this tomogram, set Particle pixel to the voxel size.")
+            if artiax_source.is_unset(P):
+                P = artiax_source.DEFAULT_PIXEL
+                how = ("The ArtiaX list has its default of 1 Å (not set): using the default "
+                       "%g Å" % P)
+            else:
+                how = "From the ArtiaX list"
+            self._set_spin(self.pixel_spin, P)
         elif src == self._STAR:
             blocks = self._star_blocks(self.star_edit.text().strip())
             if blocks is not None:

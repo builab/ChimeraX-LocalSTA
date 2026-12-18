@@ -62,6 +62,11 @@ class Job:
             if max(step) - min(step) > 1e-3 * max(step):
                 raise ValueError("The tomogram's voxels are not cubic (%g, %g, %g)." % step)
             self._apix = step[0]
+            from .artiax_source import is_unset, DEFAULT_PIXEL
+            if is_unset(self._apix):
+                self._apix = DEFAULT_PIXEL
+                self._log("LocalSTA: the tomogram's voxel size is 1 Å (not set in the header); "
+                          "using %g Å." % DEFAULT_PIXEL)
         if not os.access(self.folder, os.W_OK):
             raise ValueError("Cannot write to the current directory %s; change it with the "
                              "'cd' command." % self.folder)

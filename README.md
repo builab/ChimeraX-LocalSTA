@@ -61,11 +61,11 @@ fall inside the tomogram and which voxels they span.
 **Pixel sizes.** Choosing the particles and tomogram fills in both values; hover over a
 field to see where its value came from, and edit if needed:
 
-- **Voxel size (Å):** from the tomogram.
+- **Voxel size (Å):** from the tomogram; 14 Å if its header says 1 Å (not set).
 - **Particle pixel (Å):** the pixel size of the particle coordinates (origins). It comes
   from:
   - for ArtiaX lists, the list's pixel size. ArtiaX uses 1 Å unless it was set when the
-    list was opened, and the panel tells you when that default is in use;
+    list was opened; LocalSTA then uses 14 Å instead (also in the command);
   - for STAR files, `rlnTomoTiltSeriesPixelSize`, else `rlnImagePixelSize`, else the
     voxel size;
   - not needed (greyed out) for RELION 5's centred coordinates in Å.
