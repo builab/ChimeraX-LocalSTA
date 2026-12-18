@@ -86,8 +86,13 @@ class Job:
             self._ref = (self.reference.full_matrix().copy(), float(rs[0]))
         from .star import find_particle_block
         n = len(find_particle_block(self._blocks).rows)
+        from .symmetry import Symmetry
+        o = self.options
+        self._sym = Symmetry(o.symmetry, o.helical_rise, o.helical_twist, o.helical_central,
+                             o.helical_point)                     # checks the input early
         if not self.name:
-            self.name = naming.default_name(self.prefix, n, self.selected_only, tubes)
+            self.name = naming.default_name(self.prefix, n, self.selected_only, tubes,
+                                            suffix=self._sym.label)
         self.stem = naming.unique_stem(self.folder, naming.clean(self.name))
         self._tubes = naming.tube_label(tubes) if tubes else ""
         self._t0 = time.time()
@@ -126,6 +131,8 @@ class Job:
         final = iteration == int(self.options.iterations)
         if not (final or self.keep_iterations):
             return
+        if self.options.wedge_average:
+            avg = self.engine.weighted_average()
         mapped = core.lowpass_map(avg, self.engine.apix, self.options.avg_lowpass)
         if self.keep_iterations:
             path = os.path.join(self.folder, "%s_it%d.mrc" % (self.stem, iteration))
@@ -153,6 +160,8 @@ class Job:
             "search_deg": o.ang_range, "step_deg": o.ang_step, "shift_voxels": o.shift_range,
             "iterations": o.iterations,
             "missing_wedge": ("%g..%g" % (o.min_tilt, o.max_tilt)) if o.wedge else "off",
+            "symmetry": self._sym.describe(),
+            "wedge_compensation": "yes" if o.wedge_average else "no",
             "seconds": "%.0f" % (time.time() - self._t0)})
 
     def _work(self):

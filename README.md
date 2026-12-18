@@ -9,8 +9,9 @@ another group, Run, and compare the averages.
 
 - **Reference:** a map you choose, or, by default, the plain average of the particles at
   their current poses.
-- **Quick by design:** plain averages (no missing-wedge correction), no half-maps, ±12°
-  search in 3° steps, 3 iterations.
+- **Quick by design:** plain averages, no half-maps, ±12° search in 3° steps, 3 iterations.
+- **Symmetry:** point groups (Cn, Dn, T, O, I, in RELION's axes) or helical symmetry,
+  imposed on every average. Optional missing-wedge-compensated average for the written map.
 - **Light:** numpy only, CPU only. Runs in the background, so ChimeraX stays usable.
 
 ![LocalSTA panel](tests/panel.png)
@@ -81,6 +82,8 @@ The same from the command line:
 localsta #1 particles #3 selectedOnly true            # selected particles of ArtiaX list #3
 localsta #1 particles #3 name outer_A keepIterations true
 localsta #1 star particles.star reference #2 iterations 2 angStep 4
+localsta #1 particles #3 symmetry C9 wedgeCompensation true
+localsta #1 particles #3 symmetry helical rise 82 twist -0.62 centralZ 50
 ```
 
 ## Parameters
@@ -105,6 +108,12 @@ localsta #1 star particles.star reference #2 iterations 2 angStep 4
 | Step (°) / `angStep` | 3 | Step of the search grid (4° is about twice as fast) |
 | Shift ± (voxels) / `shiftRange` | 2 | Search radius for the position |
 | Missing wedge, tilt (°) / `wedge`, `minTilt`, `maxTilt` | on, −60…60 | Compare only measured frequencies when aligning (tilt axis along Y) |
+| Symmetry / `symmetry` | C1 | `C9`, `D2`, `T`, `O`, `I` (= `I2`; also `I1`, `I3`, `I4`), or `helical` |
+| Rise (Å) / `rise` | — | Helical: rise per subunit (fixed, not refined) |
+| Twist (°) / `twist` | — | Helical: twist per subunit; positive = right-handed (RELION) |
+| Central Z (%) / `centralZ` | 50 | Helical: part of the box along the axis used to impose the symmetry |
+| Point symmetry / `helicalPoint` | C1 | Helical: Cn around the helix axis |
+| Missing wedge compensation / `wedgeCompensation` | off | Weight the written average by how many particles measured each frequency |
 | — / `tomoName` | — | Command only: which tomogram, if a STAR file holds several |
 
 ## STAR files
@@ -145,6 +154,40 @@ below half the repeat, or particles can slide onto their neighbour's repeat. For
 (about 83 Å) repeat at 14 Å per voxel, half the repeat is about 3 voxels; the default of
 ±2 voxels is safe.
 
+### Symmetry
+
+Point groups follow RELION: Cn about Z, Dn adds a 2-fold about X, and T, O and I use
+RELION's axes, so a map refined in RELION with `--sym C9` lines up with a LocalSTA average
+made with symmetry C9. For helical symmetry the axis is Z; the rise and twist are used as
+given (not refined), and only the central part of the box along Z (50% by default) is used,
+as in RELION's `--helical_z_percentage`. A Cn point symmetry around the helix axis can be
+added. The symmetry goes into the default name (`tomo1_all412_C9`,
+`tomo1_tubes1-3_n90_helical`); C1 adds nothing.
+
+The symmetry is imposed on each reference, and on the given reference too. The search stays
+local, so each particle keeps its own symmetry copy.
+
+### Missing wedge compensation
+
+Unticked, the written average is the plain average, and frequencies inside some particles'
+wedges come out weaker. Ticked, each Fourier component is divided by the number of
+particles that measured it, so the wedge no longer shows as elongation along Z when
+particles share orientations (filaments lying in the ice plane, for example). With
+point-group symmetry, each particle is counted once per symmetry copy, so the copies fill
+each other's wedges. Components measured by fewer than 30% of the particles are divided by
+30% of them, rather than by their own count, so a handful of noisy measurements is not
+amplified to full strength. Frequencies no particle measured stay empty.
+
+Only the written maps are compensated; alignment always uses plain references. It is worth
+ticking with many particles or with symmetry. It costs one extra pass over the particles per
+symmetry copy (C9, 120 particles, box 48: about 10 s on 2 cores).
+
+In the synthetic test with filament-like orientations (particles lying in the plane with
+similar psi), compensation raised the CC with the truth at 60–200 Å from 0.89 to 0.96 and at
+35–60 Å from 0.60 to 0.62. At 25–35 Å it fell from 0.10 to 0.08: the plain average quietly
+down-weights the poorly measured directions, which helps a correlation but leaves the map
+anisotropic. With random orientations the two averages are about the same.
+
 ## Method
 
 1. Cut a cube around each particle at the nearest voxel; the remainder is the starting
@@ -160,8 +203,10 @@ below half the repeat, or particles can slide onto their neighbour's repeat. For
    - all rotations are first scored at half resolution, and the 10 best again at full
      resolution;
    - a parabolic step refines the shift below one voxel.
-4. The new reference is the plain average of the particles turned back by their new poses
-   (no missing-wedge correction). Repeat.
+4. The new reference is the plain average of the particles turned back by their new poses,
+   with the symmetry imposed. Repeat.
+5. The written map is that average, or the missing-wedge-compensated one, low-passed to the
+   average filter.
 
 ## Tests (synthetic data, see `tests/`)
 
@@ -201,7 +246,7 @@ real signal this effect is small. To guard against it:
 - tick *Keep iterations* and compare the starting average (`_it0`) with the last one;
 - for a control, run the same settings on random positions in the same tomogram.
 
-The output has no missing-wedge correction. If all particles share similar orientations
+Without *Missing wedge compensation*, if all particles share similar orientations
 (filaments lying in the ice plane, for example), the average shows the wedge as elongation
 along Z.
 
@@ -211,6 +256,7 @@ along Z.
 cd tests
 python synthetic.py /tmp/lsta --npart 100          # also: --format relion4|simple, --reference truth
 python synthetic.py /tmp/lsta_noise --pure-noise
+python synthetic.py /tmp/lsta_c3 --npart 150 --symmetry C3 --orient filament --wedge-average
 python mock_chimerax.py /tmp/lsta                  # panel, names, run record, command, ArtiaX selection; offscreen Qt (needs PyQt6)
 ```
 

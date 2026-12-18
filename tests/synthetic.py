@@ -92,6 +92,12 @@ def main():
     ap.add_argument("--npart", type=int, default=0, help="use only this many particles in the STAR")
     ap.add_argument("--reference", choices=["none", "truth"], default="none",
                     help="truth: the true map, low-passed to 40 A, as the first reference")
+    ap.add_argument("--symmetry", default="C1", help="make the object symmetric and impose it (Cn, Dn, T, O, I)")
+    ap.add_argument("--wedge-average", action="store_true",
+                    help="also compare the missing-wedge-weighted average with the plain one")
+    ap.add_argument("--orient", choices=["random", "filament"], default="random",
+                    help="filament: particles lie in the tomogram plane with similar psi (like "
+                         "doublets), so their missing wedges overlap in the reference frame")
     ap.add_argument("--format", choices=["relion5", "relion4", "simple"], default="relion5",
                     help="STAR layout to write and read back")
     args = ap.parse_args()
@@ -100,6 +106,9 @@ def main():
     apix = 10.0
     nref = 48
     ref = make_reference(nref, apix, rng)
+    if args.symmetry.upper() != "C1":
+        from localsta.symmetry import parse, point_symmetrize
+        ref = point_symmetrize(ref, parse(args.symmetry)[1])
 
     nx, ny, nz = 600, 600, 80
     xs = 26 + 32 * np.arange(18)
@@ -109,6 +118,9 @@ def main():
     pos[:, 2] += rng.uniform(-4, 4, len(pos))
     npart = len(pos)
     A_true = random_rotations(npart, rng)
+    if args.orient == "filament":
+        A_true = np.array([geo.euler_to_matrix(r, t, p) for r, t, p in zip(
+            rng.uniform(-180, 180, npart), rng.normal(90, 8, npart), rng.normal(0, 15, npart))])
 
     t0 = time.time()
     tomo = np.zeros((nz, ny, nx), np.float32)
@@ -190,7 +202,7 @@ def main():
     blocks = star.read_star(star_path)
     opts = core.Options(box=args.box, lowpass=args.lowpass, iterations=args.iterations,
                         ang_range=args.ang_range, ang_step=args.ang_step,
-                        shift_range=args.shift_range, threads=args.threads)
+                        shift_range=args.shift_range, threads=args.threads, symmetry=args.symmetry)
     refarg = None
     if args.reference == "truth":
         refarg = (np.fft.irfftn(np.fft.rfftn(ref) * (np.sqrt(
@@ -252,6 +264,15 @@ def main():
             print("average vs truth, CC %d-%d A: STAR poses %.3f -> refined %.3f   (true poses %.3f)"
                   % (lo, hi, band_cc(avg0, truth, sta.apix, lo, hi, mask),
                      band_cc(avg1, truth, sta.apix, lo, hi, mask), band_cc(avgT, truth, sta.apix, lo, hi, mask)))
+    if args.wedge_average and not args.pure_noise:
+        t1 = time.time()
+        avgW = sta.weighted_average()
+        tw = time.time() - t1
+        for lo, hi in ((60, 200), (35, 60), (25, 35)):
+            print("refined average vs truth, CC %d-%d A: plain %.3f   missing-wedge weighted %.3f"
+                  % (lo, hi, band_cc(avg1, truth, sta.apix, lo, hi, mask),
+                     band_cc(avgW, truth, sta.apix, lo, hi, mask)))
+        print("weighted average took %.1f s" % tw)
     print("TOTAL time (setup + start average + refinement + final average): %.1f s on %d threads"
           % (t_total, sta.threads))
 

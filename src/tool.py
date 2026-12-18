@@ -141,6 +141,44 @@ class LocalSTATool(ToolInstance):
             r, c = divmod(i, 3)
             g.addWidget(QLabel(text), r, 2 * c)
             g.addWidget(w, r, 2 * c + 1)
+        # symmetry: one row; helical adds a second
+        self.sym = QComboBox()
+        self.sym.setEditable(True)
+        for t in ("C1", "C2", "C3", "C9", "D2", "D7", "T", "O", "I", "Helical"):
+            self.sym.addItem(t)
+        self.sym.setMaximumWidth(90)
+        self.sym.setToolTip("Cn, Dn, T, O, I (I1-I4) in RELION's axes, or Helical (axis along Z)")
+        g.addWidget(QLabel("Symmetry"), 3, 0)
+        g.addWidget(self.sym, 3, 1)
+        self.sym_note = QLabel("Cn, Dn, T, O, I (RELION axes: Cn about Z)")
+        self.sym_note.setStyleSheet("color: gray")
+        g.addWidget(self.sym_note, 3, 2, 1, 4)
+        self.rise_label, self.rise = QLabel("Rise (Å)"), num(0.1, 10000, 41.0, 0.1, 2)
+        self.twist_label, self.twist = QLabel("Twist (°)"), num(-180, 180, 0.0, 0.01, 3)
+        g.addWidget(self.rise_label, 3, 2)
+        g.addWidget(self.rise, 3, 3)
+        g.addWidget(self.twist_label, 3, 4)
+        g.addWidget(self.twist, 3, 5)
+        self.central_label, self.central = QLabel("Central Z (%)"), num(5, 100, 50, 5)
+        self.hpoint_label = QLabel("Point symmetry")
+        self.hpoint = QComboBox()
+        self.hpoint.setEditable(True)
+        for t in ("C1", "C2", "C3"):
+            self.hpoint.addItem(t)
+        self.hpoint.setMaximumWidth(70)
+        self.hpoint_note = QLabel("axis along Z")
+        self.hpoint_note.setStyleSheet("color: gray")
+        g.addWidget(self.central_label, 4, 0)
+        g.addWidget(self.central, 4, 1)
+        g.addWidget(self.hpoint_label, 4, 2)
+        g.addWidget(self.hpoint, 4, 3)
+        g.addWidget(self.hpoint_note, 4, 4, 1, 2)
+        self._helical_widgets = [self.rise_label, self.rise, self.twist_label, self.twist,
+                                 self.central_label, self.central, self.hpoint_label, self.hpoint,
+                                 self.hpoint_note]
+        self.sym.currentTextChanged.connect(self._symmetry_changed)
+        self.hpoint.currentTextChanged.connect(self._refresh_name)
+
         wrow = QWidget()
         h = QHBoxLayout(wrow)
         h.setContentsMargins(0, 0, 0, 0)
@@ -152,10 +190,17 @@ class LocalSTATool(ToolInstance):
         h.addWidget(self.min_tilt)
         h.addWidget(QLabel("to"))
         h.addWidget(self.max_tilt)
+        h.addSpacing(16)
+        self.wedge_average = QCheckBox("Missing wedge compensation")
+        self.wedge_average.setToolTip("Weight the written average by how many particles (and "
+                                      "symmetry copies) measured each frequency. Best with many "
+                                      "particles or symmetry; slower.")
+        h.addWidget(self.wedge_average)
         h.addStretch(1)
         self.wedge.toggled.connect(self.min_tilt.setEnabled)
         self.wedge.toggled.connect(self.max_tilt.setEnabled)
-        g.addWidget(wrow, 3, 0, 1, 6)
+        g.addWidget(wrow, 5, 0, 1, 6)
+        self._symmetry_changed()
         lay.addWidget(par)
 
         # --- run ---
@@ -307,6 +352,27 @@ class LocalSTATool(ToolInstance):
                 how = how[0].upper() + how[1:]
         self.pixel_spin.setToolTip(how)
 
+    # --- symmetry ---------------------------------------------------------------
+
+    def _is_helical(self):
+        return self.sym.currentText().strip().lower() == "helical"
+
+    def _symmetry_changed(self, *args):
+        hel = self._is_helical()
+        for w in self._helical_widgets:
+            w.setVisible(hel)
+        self.sym_note.setVisible(not hel)
+        self._refresh_name()
+
+    def _symmetry_label(self):
+        from .symmetry import Symmetry
+        try:
+            if self._is_helical():
+                return Symmetry("helical", 1.0, 0.0, 0.5, self.hpoint.currentText()).label
+            return Symmetry(self.sym.currentText()).label
+        except Exception:
+            return ""
+
     # --- name -------------------------------------------------------------------
 
     def _refresh_name(self, *args):
@@ -324,13 +390,14 @@ class LocalSTATool(ToolInstance):
                 n = artiax_source.chosen_count(src, sel)
                 tubes = artiax_source.tube_ids(src, sel) if sel else None
                 all_tubes = artiax_source.tube_ids(src, False) if tubes else None
-                name = naming.default_name(prefix, n, sel, tubes, all_tubes)
+                name = naming.default_name(prefix, n, sel, tubes, all_tubes, self._symmetry_label())
             else:
                 blocks = self._star_blocks(self.star_edit.text().strip())
                 if blocks is None:
                     return
                 from .star import find_particle_block
-                name = naming.default_name(prefix, len(find_particle_block(blocks).rows), False)
+                name = naming.default_name(prefix, len(find_particle_block(blocks).rows), False,
+                                           suffix=self._symmetry_label())
         except Exception:
             return
         cur = self.name_edit.text().strip()
@@ -354,7 +421,12 @@ class LocalSTATool(ToolInstance):
                             ang_range=self.ang_range.value(), ang_step=self.ang_step.value(),
                             shift_range=self.shift_range.value(), iterations=self.iterations.value(),
                             wedge=self.wedge.isChecked(), min_tilt=self.min_tilt.value(),
-                            max_tilt=self.max_tilt.value())
+                            max_tilt=self.max_tilt.value(),
+                            symmetry="helical" if self._is_helical() else self.sym.currentText(),
+                            helical_rise=self.rise.value(), helical_twist=self.twist.value(),
+                            helical_central=self.central.value() / 100.0,
+                            helical_point=self.hpoint.currentText(),
+                            wedge_average=self.wedge_average.isChecked())
 
     def _voxel_override(self, vol):
         V = self.voxel_spin.value()

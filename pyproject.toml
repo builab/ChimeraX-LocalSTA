@@ -5,7 +5,7 @@ build-backend = "chimerax.bundle_builder.cx_pep517"
 [project]
 # Shown on the ChimeraX Toolshed as "LocalSTA"
 name = "ChimeraX-LocalSTA"
-version = "0.6.0"
+version = "0.7.0"
 license = { text = "MIT" }
 authors = [{ name = "LocalSTA authors" }]
 description = "Quick local subtomogram averaging in ChimeraX from a STAR file and one tomogram"
