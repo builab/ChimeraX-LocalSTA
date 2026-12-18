@@ -11,6 +11,7 @@ class LocalSTATool(ToolInstance):
     SESSION_SAVE = False
 
     _STAR = "STAR file..."
+    help = "help:user/tools/localsta.html"
 
     def __init__(self, session, tool_name):
         super().__init__(session, tool_name)

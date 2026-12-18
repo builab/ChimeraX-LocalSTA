@@ -42,7 +42,7 @@ for n in ("ADD_MODELS", "REMOVE_MODELS", "MODEL_NAME_CHANGED"):
 
 
 class CmdDesc:
-    def __init__(self, required=(), keyword=(), required_arguments=(), synopsis=None):
+    def __init__(self, required=(), keyword=(), required_arguments=(), synopsis=None, url=None):
         self.required, self.keyword, self.synopsis = required, keyword, synopsis
 
 

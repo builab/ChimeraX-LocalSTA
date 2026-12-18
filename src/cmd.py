@@ -84,4 +84,5 @@ localsta_desc = CmdDesc(
              ("central_z", FloatArg),
              ("helical", BoolArg),
              ("wedge_compensation", BoolArg)],
-    synopsis="Quick local subtomogram averaging from ArtiaX particles or a STAR file")
+    synopsis="Quick local subtomogram averaging from ArtiaX particles or a STAR file",
+    url="help:user/commands/localsta.html")

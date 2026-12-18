@@ -27,6 +27,10 @@ devel install /path/to/ChimeraX-LocalSTA
 
 Then restart ChimeraX.
 
+Help pages for the panel and the command are included: *Help* in the panel's context menu,
+or `help localsta`. LocalSTA depends on ArtiaX (`ChimeraX-ArtiaX`); STAR files can also be
+used directly.
+
 ## Use: Tools › General › LocalSTA
 
 1. Open the tomogram and the particles in ArtiaX. Optionally open a reference map.
@@ -267,4 +271,4 @@ python mock_chimerax.py /tmp/lsta                  # panel, names, run record, c
 
 ## Licence
 
-MIT (see `LICENSE`). Change it before publishing if you prefer another licence.
+GNU General Public License, version 3 or later (see `LICENSE`).
