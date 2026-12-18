@@ -194,7 +194,12 @@ class LocalSTATool(ToolInstance):
         h = QHBoxLayout()
         h.setContentsMargins(0, 2, 0, 0)
         self.run_button = QPushButton("Run")
-        self.run_button.clicked.connect(self._run)
+        self.run_button.clicked.connect(lambda: self._run())
+        self.avg_button = QPushButton("Average only")
+        self.avg_button.setToolTip("Average the particles at their current poses, with the "
+                                   "symmetry and missing wedge compensation, without aligning. "
+                                   "Adds _noalign to the name.")
+        self.avg_button.clicked.connect(lambda: self._run(average_only=True))
         self.stop_button = QPushButton("Stop")
         self.stop_button.setEnabled(False)
         self.stop_button.clicked.connect(self._stop)
@@ -203,6 +208,7 @@ class LocalSTATool(ToolInstance):
         self.bar.setValue(0)
         self.bar.setTextVisible(False)
         h.addWidget(self.run_button)
+        h.addWidget(self.avg_button)
         h.addWidget(self.stop_button)
         h.addWidget(self.bar, 1)
         lay.addLayout(h)
@@ -451,7 +457,7 @@ class LocalSTATool(ToolInstance):
         V = self.voxel_spin.value()
         return None if abs(V - float(vol.data.step[0])) < 1e-6 * max(V, 1.0) else V
 
-    def _run(self):
+    def _run(self, average_only=False):
         from . import runner
         src = self.particles_menu.currentData()
         plist = None if src == self._STAR else src
@@ -463,18 +469,24 @@ class LocalSTATool(ToolInstance):
         if vol is None:
             self._say("Open the tomogram first, then choose it.")
             return
-        ref = self.ref_menu.currentData()
+        ref = None if average_only else self.ref_menu.currentData()
         if ref is vol:
             self._say("The reference cannot be the tomogram itself.")
             return
+        options = self._options()
+        name = self.name_edit.text().strip() or None
+        if average_only:
+            options.iterations = 0
+            if name and name == self._auto_name:
+                name += "_noalign"
         self.run_button.setEnabled(False)
+        self.avg_button.setEnabled(False)
         self.stop_button.setEnabled(True)
         self._say("Reading the tomogram...")
         self.bar.setRange(0, 0)
         try:
             self.job = runner.Job(
-                self.session, vol, star, self._options(), reference=ref,
-                name=self.name_edit.text().strip() or None,
+                self.session, vol, star, options, reference=ref, name=name,
                 keep_iterations=self.keep_iterations.isChecked(),
                 on_progress=self._progress, on_finish=self._finished, particle_list=plist,
                 selected_only=self.selected_only.isChecked(),
@@ -495,6 +507,7 @@ class LocalSTATool(ToolInstance):
 
     def _finished(self, ok, msg):
         self.run_button.setEnabled(True)
+        self.avg_button.setEnabled(True)
         self.stop_button.setEnabled(False)
         self.bar.setRange(0, 1)
         self.bar.setValue(1 if ok else 0)
