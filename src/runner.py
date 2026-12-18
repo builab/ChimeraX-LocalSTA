@@ -36,6 +36,11 @@ class Job:
         self.reference = reference
         self.prefix = output_prefix(volume)
         self.name = name
+        # iterations 0: average only, at the current poses (no alignment, no reference)
+        self.average_only = int(options.iterations) == 0
+        if self.average_only:
+            self.reference = None
+            keep_iterations = False
         self.keep_iterations = keep_iterations
         self.folder = folder or os.getcwd()
         self.on_progress = on_progress
@@ -99,7 +104,9 @@ class Job:
             self.name = naming.default_name(self.prefix, n, self.selected_only, tubes,
                                             suffix="_".join(
                                                 p for p in (self._sym.label,
-                                                            "mw" if o.wedge_average else "") if p))
+                                                            "mw" if o.wedge_average else "",
+                                                            "noalign" if self.average_only else "")
+                                                if p))
         self.stem = naming.unique_stem(self.folder, naming.clean(self.name))
         self._tubes = naming.tube_label(tubes) if tubes else ""
         self._t0 = time.time()

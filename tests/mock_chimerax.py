@@ -302,6 +302,12 @@ def main():
     pump(t.job, app)
     print("stopped ->", t.status.text())
 
+    # average only: no alignment, adds _noalign
+    t._run(average_only=True)
+    pump(t.job, app)
+    print("average only ->", t.status.text(), "| buttons enabled again:",
+          t.run_button.isEnabled() and t.avg_button.isEnabled())
+
     # symmetry: typed as in RELION, plus a Helical checkbox
     t.sym.setText("c5")
     t._check_symmetry()

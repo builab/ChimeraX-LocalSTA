@@ -39,7 +39,10 @@ used directly.
    - **Selected particles only:** use just the particles selected in ArtiaX;
    - **Tomogram:** pick the tomogram;
    - **Reference:** pick a map, or leave it at *None*.
-3. Check the **pixel sizes** (below) and the **Name**, then press **Run**.
+3. Check the **pixel sizes** (below) and the **Name**, then press **Run**. **Average only**
+   averages the particles at their current poses without aligning (symmetry and missing
+   wedge compensation still apply; `_noalign` is added to the name; `iterations 0` in the
+   command).
 
 **Output.** `<name>.mrc` is written to ChimeraX's **current directory** (change it with
 `cd`). It is low-passed by the Average filter and not opened in ChimeraX. *Keep iterations*
@@ -107,7 +110,7 @@ localsta #1 particles #3 helical true rise 82 twist -0.62 centralZ 50
 | Mask diameter / `mask` | 0.70 | Soft spherical alignment mask, as a fraction of the box |
 | Align low-pass (Å) / `lowpass` | 40 | Highest resolution used for alignment |
 | Average filter (Å) / `avgLowpass` | 30 | Low-pass of the written average; *None* / `0` for unfiltered |
-| Iterations / `iterations` | 2 | |
+| Iterations / `iterations` | 2 | 0: average only, no alignment |
 | Search ± (°) / `angRange` | 12 | Search radius around each particle's orientation |
 | Step (°) / `angStep` | 4 | Step of the search grid (3° is about twice as slow: 257 rotations instead of 123) |
 | Shift ± (voxels) / `shiftRange` | 2 | Search radius for the position |

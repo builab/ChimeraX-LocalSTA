@@ -89,8 +89,10 @@ particles or with symmetry.
 </ul>
 
 <p>
-<b>Run</b> starts the run in the background, so ChimeraX stays usable; <b>Stop</b>
-cancels it. Progress and the result are shown below the buttons and in the Log. Each
+<b>Run</b> starts the run in the background, so ChimeraX stays usable.
+<b>Average only</b> averages the particles at their current poses without aligning them
+(no reference; symmetry and missing wedge compensation still apply) and adds
+<b>_noalign</b> to the name. <b>Stop</b> cancels a run. Progress and the result are shown below the buttons and in the Log. Each
 finished run adds a line to <i>tomogram</i><b>_localsta_runs.tsv</b> in the current
 directory, with the particles and all settings used.
 </p>
