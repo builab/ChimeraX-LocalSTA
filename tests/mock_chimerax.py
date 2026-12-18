@@ -24,11 +24,17 @@ from PyQt6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 sys.modules["Qt"] = PyQt6
 sys.modules["Qt.QtWidgets"] = PyQt6.QtWidgets
+import PyQt6.QtCore  # noqa: E402
+import PyQt6.QtGui  # noqa: E402
+sys.modules["Qt.QtCore"] = PyQt6.QtCore
+sys.modules["Qt.QtGui"] = PyQt6.QtGui
 
 # --- stand-ins for ChimeraX -----------------------------------------------------
 mods = {n: types.ModuleType(n) for n in (
     "chimerax", "chimerax.core", "chimerax.core.commands", "chimerax.core.errors",
-    "chimerax.core.tools", "chimerax.core.models", "chimerax.ui", "chimerax.map")}
+    "chimerax.core.tools", "chimerax.core.models", "chimerax.core.selection", "chimerax.ui",
+    "chimerax.map")}
+mods["chimerax.core.selection"].SELECTION_CHANGED = "selection changed"
 sys.modules.update(mods)
 mods["chimerax.core"].models = mods["chimerax.core.models"]
 for n in ("ADD_MODELS", "REMOVE_MODELS", "MODEL_NAME_CHANGED"):
@@ -118,9 +124,9 @@ class FakeVolume(Volume):
 class FakeParticle:
     """Stand-in for an ArtiaX Particle: raw pixel positions and shifts, and a rotation."""
 
-    def __init__(self, pos_px, rot):
+    def __init__(self, pos_px, rot, tube):
         self.v = {"pos_x": pos_px[0], "pos_y": pos_px[1], "pos_z": pos_px[2],
-                  "shift_x": 0.0, "shift_y": 0.0, "shift_z": 0.0}
+                  "shift_x": 0.0, "shift_y": 0.0, "shift_z": 0.0, "rlnHelicalTubeID": tube}
         self.rotation = Place(np.hstack([rot, np.zeros((3, 1))]))
 
     def __getitem__(self, k):
@@ -133,13 +139,15 @@ class FakeParticle:
 class FakeParticleList:
     """Stand-in for an ArtiaX ParticleList (pixel size left at ArtiaX's default of 1)."""
 
-    def __init__(self, pos_px, rots, mid, displayed=None, pixelsize=1.0):
+    def __init__(self, pos_px, rots, mid, tubes, pixelsize=1.0):
         self.name, self.id_string, self.deleted = "particles.star", str(mid), False
-        parts = [("id%d" % i, FakeParticle(p, r)) for i, (p, r) in enumerate(zip(pos_px, rots))]
+        parts = [("id%d" % i, FakeParticle(p, r, t))
+                 for i, (p, r, t) in enumerate(zip(pos_px, rots, tubes))]
         self.data = FakeData(parts)
         self.particle_ids = [p[0] for p in parts]
         self.size = len(parts)
-        self.displayed_particles = displayed
+        self.displayed_particles = None
+        self.selected_particles = None
         self.origin_pixelsize = self.translation_pixelsize = pixelsize
         self.scene_position = Place()
 
@@ -195,7 +203,8 @@ class Session:
 
 
 session = Session()
-c.run = lambda s, text, log=True: [session.add(text.split('"')[1])]
+opened = []
+c.run = lambda s, text, log=True: opened.append(text)
 c.register = lambda *a: None
 
 
@@ -224,104 +233,122 @@ def main():
     d = tempfile.mkdtemp(prefix="localsta_mock_")
     shutil.copy(os.path.join(src, "tomogram.mrc"), os.path.join(d, "tomo1.mrc"))
     shutil.copy(os.path.join(src, "particles.star"), os.path.join(d, "particles.star"))
+    work = os.path.join(d, "work")                 # ChimeraX's current directory
+    os.makedirs(work)
+    os.chdir(work)
     tomo = session.add(os.path.join(d, "tomo1.mrc"))
     ref = session.add(os.path.join(src, "truth.mrc"))
 
-    from localsta import tool, cmd
-    t = tool.LocalSTATool(session, "LocalSTA")
-    print("tomogram menu:", [t.tomo_menu.itemText(i) for i in range(t.tomo_menu.count())])
-    print("reference menu:", [t.ref_menu.itemText(i) for i in range(t.ref_menu.count())])
-    t.star_edit.setText(os.path.join(d, "particles.star"))
-    t.tomo_menu.setCurrentIndex(t.tomo_menu.findData(tomo))
-    print(t.out_label.text())
-    t.particles_menu.setCurrentIndex(t.particles_menu.findData(t._STAR))
-    t._detect_sizes()
-    print("STAR detection: voxel %.4g A, pixel field enabled %s (%s); %s"
-          % (t.voxel_spin.value(), t.pixel_spin.isEnabled(), t.pixel_src.text(), t.check_label.text()))
-
-    # 1. no reference, 2 iterations
-    t.iterations.setValue(2)
-    t._run()
-    t0 = time.time()
-    pump(t.job, app)
-    print("run 1: %s (%.1f s)" % (t.status.text(), time.time() - t0))
-    v = mrcio.read_mrc(t.job.written[-2])[0]          # last average of run 1
-    n, ap = v.shape[0], mrcio.read_mrc(t.job.written[-2])[1]
-    k = np.fft.fftfreq(n) * n
-    kn = np.sqrt(k[:, None, None] ** 2 + k[None, :, None] ** 2 + k[None, None, :] ** 2)
-    P = np.abs(np.fft.fftn(v)) ** 2
-    print("average filter %s A: power beyond %.0f A = %.1e of total"
-          % (t.avg_filter.currentText(), n * ap / (n * ap / 30 + 2), P[kn > n * ap / 30 + 2].sum() / P.sum()))
-    # 2. with a reference, 2 iterations
-    t.ref_menu.setCurrentIndex(t.ref_menu.findData(ref))
-    t._run()
-    pump(t.job, app)
-    print("run 2: %s" % t.status.text())
-    # 3. stop right away
-    t._run()
-    t._stop()
-    pump(t.job, app)
-    print("run 3 (stopped): %s" % t.status.text())
-    # 4. the command
-    job = cmd.localsta(session, tomo, star=os.path.join(d, "particles.star"), iterations=1)
-    pump(job, app)
-    print("command run: wrote", [os.path.basename(p) for p in job.written])
-
-    # 5. particles from an ArtiaX list, with the list and tomogram moved together in the scene
-    #    and 10 particles hidden; compare with the same particles from a STAR file
-    from localsta import core, star as starmod, geometry as geo
+    # an ArtiaX list holding the STAR particles, 10 per tube, pixel size left at 1 A
+    from localsta import core, star as starmod
     blocks = starmod.read_star(os.path.join(d, "particles.star"))
-    pb, rows, A, A_sub, c, pos_c, *_ = core._particle_geometry(
+    pb, rows, A, A_sub, cc, pos_c, *_ = core._particle_geometry(
         blocks, tomo.full_matrix().shape, tomo.data.step[0], core.Options(), lambda m: None)
     a = tomo.data.step[0]
     dims = np.array(tomo.full_matrix().shape[::-1], float)
     vox = pos_c / a + dims / 2.0
-    shown = np.ones(len(vox), bool)
-    shown[:10] = False
-    pl = FakeParticleList(vox, A, len(session._models) + 1, displayed=shown)
-    move = Place(np.hstack([geo.axis_angle_matrices([[10, -20, 30]])[0], [[50.0], [-30.0], [12.0]]]))
-    pl.scene_position = move
-    tomo.scene_position = move
+    tubes = [i // 10 + 1 for i in range(len(vox))]
+    pl = FakeParticleList(vox, A, 3, tubes)
     session._models.append(pl)
     session.triggers.fire("ADD_MODELS")
+
+    from localsta import tool, cmd
+    t = tool.LocalSTATool(session, "LocalSTA")
+    t.tool_window.ui_area.resize(t.tool_window.ui_area.sizeHint())
+    app.processEvents()
     print("particles menu:", [t.particles_menu.itemText(i) for i in range(t.particles_menu.count())])
-    t.particles_menu.setCurrentIndex(t.particles_menu.findData(pl))
-    t.ref_menu.setCurrentIndex(0)
-    t.iterations.setValue(2)
-    print("STAR row visible:", t.star_row.isVisibleTo(t.tool_window.ui_area),
-          "| displayed-only visible:", t.displayed_only.isVisibleTo(t.tool_window.ui_area))
-    print("detected: voxel %.4g A (%s), particle pixel %.4g A (%s)"
-          % (t.voxel_spin.value(), t.voxel_src.text(), t.pixel_spin.value(), t.pixel_src.text()))
-    print("check before fix:", t.check_label.text())
+    print("tomogram menu:", [t.tomo_menu.itemText(i) for i in range(t.tomo_menu.count())])
+    print("detected: voxel %.4g A; particle pixel %.4g A (%s)" % (
+        t.voxel_spin.value(), t.pixel_spin.value(), t.pixel_spin.toolTip()))
+    print("status hint:", t.status.text())
     t.use_voxel.click()
-    print("check after '= voxel size':", t.check_label.text(), "| pixel %.4g A" % t.pixel_spin.value())
-    session.add(os.path.join(src, "truth.mrc"))        # a new model must not reset the edit
-    print("pixel size after another model opened: %.4g A" % t.pixel_spin.value())
+    print("name (all):", t.name_edit.text())
+
+    def select(mask):
+        pl.selected_particles = np.array(mask)
+        session.triggers.fire("selection changed")
+        t0 = time.time()
+        while time.time() - t0 < 0.3:
+            app.processEvents()
+            time.sleep(0.02)
+
+    def run():
+        t._run()
+        pump(t.job, app)
+        return t.status.text()
+
+    t.selected_only.setChecked(True)
+    t.iterations.setValue(2)
+    select([tb in (1, 2, 3) for tb in tubes])
+    print("name after selecting tubes 1-3:", t.name_edit.text(), "->", run())
+    select([tb in (4, 5, 6) for tb in tubes])
+    print("name after selecting tubes 4-6:", t.name_edit.text(), "->", run())
+    print("same selection again ->", run())
+    t.keep_iterations.setChecked(True)
+    select([tb in (2, 7) for tb in tubes])
+    print("tubes 2 and 7, keeping iterations:", t.name_edit.text(), "->", run())
+    t.keep_iterations.setChecked(False)
+    t.name_edit.setText("my_outer_A")
+    select([tb in (8,) for tb in tubes])
+    print("typed name kept after a new selection:", t.name_edit.text(), "->", run())
+    t.name_edit.setText("")
+    t.selected_only.setChecked(False)
+    print("all particles:", t.name_edit.text(), "->", run())
+    t.ref_menu.setCurrentIndex(t.ref_menu.findData(ref))
+    print("with a reference ->", run())
+    t.ref_menu.setCurrentIndex(0)
     t._run()
+    t._stop()
     pump(t.job, app)
-    print("run 5 (ArtiaX list): %s" % t.status.text())
-    art_avg = mrcio.read_mrc(t.job.written[-2] if t.job.written[-1].endswith(".star")
-                             else t.job.written[-1])[0]
-    # the same 90 particles from the STAR file
-    pb.rows = [r for k, r in enumerate(pb.rows) if shown[k]]
+    print("stopped ->", t.status.text())
+
+    # STAR file input
+    t.particles_menu.setCurrentIndex(t.particles_menu.findData(t._STAR))
+    t.star_edit.setText(os.path.join(d, "particles.star"))
+    t._inputs_changed()
+    print("STAR: selected-only enabled %s; pixel field enabled %s (%s); name %s -> %s" % (
+        t.selected_only.isEnabled(), t.pixel_spin.isEnabled(), t.pixel_spin.toolTip(),
+        t.name_edit.text(), run()))
+
+    # the command
+    job = cmd.localsta(session, tomo, particles=pl, selected_only=True, iterations=1,
+                       coord_pixel_size=a)
+    pump(job, app)
+    print("command ->", os.path.basename(job.output))
+
+    # same particles from ArtiaX (selection) and from a STAR subset give the same average
+    from localsta import mrcio
+    sel = np.array([tb in (1, 2, 3) for tb in tubes])
+    pb.rows = [r for k, r in enumerate(pb.rows) if sel[k]]
     sub = os.path.join(d, "sub.star")
     starmod.write_star(sub, blocks)
-    eng = core.LocalSTA(tomo.full_matrix(), a, starmod.read_star(sub),
-                        core.Options(iterations=2), log=lambda m: None)
-    star_avg = core.lowpass_map(eng.run(), a, t._avg_filter_value())   # same filter as the panel
-    print("ArtiaX list vs STAR file, final averages: max |difference| = %.2e (map RMS %.2e)"
+    eng = core.LocalSTA(tomo.full_matrix(), a, starmod.read_star(sub), core.Options(iterations=2),
+                        log=lambda m: None)
+    star_avg = core.lowpass_map(eng.run(), a, 30.0)
+    art_avg = mrcio.read_mrc(os.path.join(work, "tomo1_tubes1-3_n30.mrc"))[0]
+    print("ArtiaX selection vs STAR subset: max |difference| = %.2e (map RMS %.2e)"
           % (np.abs(art_avg - star_avg).max(), star_avg.std()))
 
-    files = sorted(f for f in os.listdir(d) if "_ave" in f)
-    print("files:", files)
-    print("open models:", [(m.id_string, m.name, getattr(m, "display", None)) for m in session._models])
+    print("files in the current directory:", sorted(os.listdir(work)))
+    with open(os.path.join(work, "tomo1_localsta_runs.tsv")) as f:
+        lines = f.read().splitlines()
+    print("run record: %d runs; columns: %s" % (len(lines) - 1, lines[0].replace("\t", ", ")))
+    print("  first run:", lines[1].replace("\t", " | "))
+    print("loaded into ChimeraX:", opened or "nothing")
+    for l in session.log:
+        if "inside the tomogram" in l:
+            print("log placement line:", l)
+            break
     errs = [l for l in session.log if l.startswith("ERROR")]
     print("errors in log:", errs or "none")
-    for l in session.log:
-        if l.startswith("Iteration") or l.startswith("LocalSTA:"):
-            print("  log:", l[:150])
-    print("main thread responsiveness: longest gap between event-loop passes %.2f s, "
-          "95th percentile %.3f s" % (max(gaps), sorted(gaps)[int(0.95 * len(gaps))]))
+    print("main thread: longest gap between event-loop passes %.2f s" % max(gaps))
+    t.particles_menu.setCurrentIndex(t.particles_menu.findData(pl))
+    t.selected_only.setChecked(True)
+    w = t.tool_window.ui_area
+    w.resize(w.sizeHint())
+    app.processEvents()
+    w.grab().save(os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel.png"))
+    print("panel size %d x %d px, saved panel.png" % (w.width(), w.height()))
     t.delete()
 
 

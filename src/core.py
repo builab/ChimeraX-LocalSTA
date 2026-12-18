@@ -29,7 +29,8 @@ class Options:
     def __init__(self, **kw):
         self.box = 48                # cube edge, voxels after binning
         self.bin = 1                 # integer binning of the tomogram
-        self.diameter = None         # particle diameter (A); default 70% of the box
+        self.diameter = None         # mask diameter (A); if None, mask_fraction of the box
+        self.mask_fraction = 0.7     # mask diameter as a fraction of the box
         self.lowpass = 40.0          # alignment low-pass (A)
         self.avg_lowpass = 30.0      # low-pass of the saved averages (A); None or 0: unfiltered
         self.ang_range = 12.0        # search radius around each orientation (deg)
@@ -302,6 +303,8 @@ class LocalSTA:
 
         # cut the cubes
         vox = (pos_c / self.apix_tomo + self.dims_xyz / 2.0) / self.b
+        text, ok = placement_report(vox * self.b, self.dims_xyz)
+        log(("" if ok else "Warning: ") + text)
         nz, ny, nx = tomo.shape
         edge_w = max(2, N // 16)
         shell = np.ones((N, N, N), bool)
@@ -330,7 +333,7 @@ class LocalSTA:
             raise ValueError("Only %d particle(s) fit in the tomogram with box %d. Check the "
                              "box size and the coordinate pixel size." % (len(self.particles), N))
 
-        diam = o.diameter if o.diameter else 0.7 * N * self.apix
+        diam = o.diameter if o.diameter else float(o.mask_fraction) * N * self.apix
         self.mask_radius = min(diam / 2.0 / self.apix, h - 4)
         self.mask = _soft_sphere(N, self.mask_radius, 3.0)
         self.box_mask = _soft_sphere(N, h - 3, 3.0)

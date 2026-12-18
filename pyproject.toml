@@ -5,7 +5,7 @@ build-backend = "chimerax.bundle_builder.cx_pep517"
 [project]
 # Shown on the ChimeraX Toolshed as "LocalSTA"
 name = "ChimeraX-LocalSTA"
-version = "0.5.0"
+version = "0.6.0"
 license = { text = "MIT" }
 authors = [{ name = "LocalSTA authors" }]
 description = "Quick local subtomogram averaging in ChimeraX from a STAR file and one tomogram"
@@ -16,13 +16,13 @@ dynamic = ["classifiers", "requires-python"]
 content-type = "text"
 text = """LocalSTA: quick local subtomogram averaging in ChimeraX.
 
-Tools > Volume Data > LocalSTA: choose an ArtiaX particle list open in ChimeraX or a STAR
-file (RELION 4/5, Warp or a simple one-block file), an open tomogram and optionally a
-reference map. Particles are aligned locally
-(default +-12 deg in 3 deg steps) for 2-3 iterations; each average is written as
-<tomogram>_ave001.mrc, _ave002.mrc, ... with the matching STAR, and opened.
+Tools > General > LocalSTA: choose an ArtiaX particle list (optionally only the selected
+particles) or a STAR file, the tomogram and optionally a reference map. Particles are
+aligned locally (default +-12 deg in 3 deg steps) for a few iterations and the average is
+written as <name>.mrc in the current directory, where <name> describes the particles used
+(e.g. tomo1_tubes1-3_n412). Each run is recorded in <tomogram>_localsta_runs.tsv.
 
-Command:  localsta #1 star particles.star [reference #2] [box 48] [iterations 3] ..."""
+Command:  localsta #1 particles #3 selectedOnly true"""
 
 [project.urls]
 Home = "https://www.rbvi.ucsf.edu/chimerax/"
@@ -35,9 +35,9 @@ categories = ["Volume Data"]
 classifiers = ["Development Status :: 3 - Alpha"]
 
 [tool.chimerax.tool."LocalSTA"]
-category = "Volume Data"
+category = "General"
 description = "Quick local subtomogram averaging from a STAR file and one tomogram"
 
 [tool.chimerax.command.localsta]
-category = "Volume Data"
+category = "General"
 description = "Quick local subtomogram averaging from a STAR file and one tomogram"
