@@ -1,3 +1,7 @@
+# bundle_info.xml holds the same information for ChimeraX versions and setups that look for
+# it; when both are present, ChimeraX's "devel" commands use bundle_info.xml. Keep the
+# version and dependencies the same in both.
+
 [build-system]
 requires = ["setuptools", "ChimeraX-BundleBuilder"]
 build-backend = "chimerax.bundle_builder.cx_pep517"
@@ -5,10 +9,10 @@ build-backend = "chimerax.bundle_builder.cx_pep517"
 [project]
 # Shown on the ChimeraX Toolshed as "LocalSTA"
 name = "ChimeraX-LocalSTA"
-version = "0.8.2"
+version = "0.8.3"
 license = { text = "GPL-3.0-or-later" }
 authors = [{ name = "LocalSTA authors" }]
-description = "Quick local subtomogram averaging in ChimeraX from a STAR file and one tomogram"
+description = "Quick local subtomogram averaging from ArtiaX particles or a STAR file"
 dependencies = ["ChimeraX-Core >=1.6", "ChimeraX-ArtiaX"]
 dynamic = ["classifiers", "requires-python"]
 
@@ -26,13 +30,13 @@ written as <name>.mrc in the current directory, where <name> describes the parti
 Command:  localsta #1 particles #3 selectedOnly true"""
 
 [project.urls]
-Home = "https://www.rbvi.ucsf.edu/chimerax/"
+Home = "https://github.com/builab/ChimeraX-LocalSTA"
 
 [tool.chimerax]
 module-name-override = "localsta"
 min-session-version = 1
 max-session-version = 1
-categories = ["Volume Data"]
+categories = ["General"]
 classifiers = ["Development Status :: 3 - Alpha",
                "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)"]
 
@@ -43,8 +47,8 @@ classifiers = ["Development Status :: 3 - Alpha",
 
 [tool.chimerax.tool."LocalSTA"]
 category = "General"
-description = "Quick local subtomogram averaging from a STAR file and one tomogram"
+description = "Quick local subtomogram averaging from ArtiaX particles or a STAR file"
 
 [tool.chimerax.command.localsta]
 category = "General"
-description = "Quick local subtomogram averaging from a STAR file and one tomogram"
+description = "Quick local subtomogram averaging from ArtiaX particles or a STAR file"
