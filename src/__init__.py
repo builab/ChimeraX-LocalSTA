@@ -1,6 +1,6 @@
 """ChimeraX LocalSTA: light local subtomogram refinement from a STAR file and a tomogram."""
 
-__version__ = "0.8.2"
+__version__ = "0.8.3"
 
 try:
     from chimerax.core.toolshed import BundleAPI

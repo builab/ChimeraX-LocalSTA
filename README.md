@@ -18,14 +18,24 @@ another group, Run, and compare the averages.
 
 ## Install
 
-In the ChimeraX command line:
+1. Install ArtiaX first (LocalSTA depends on it): **Tools › More Tools...**, or
+   `toolshed install ArtiaX` in the ChimeraX command line.
+2. Get LocalSTA: `git clone https://github.com/builab/ChimeraX-LocalSTA`, or download the
+   ZIP from GitHub and unpack it.
+3. In the ChimeraX command line, give the folder that contains `bundle_info.xml` and
+   `pyproject.toml` (not `src/`, and not the outer folder of a nested ZIP download):
 
-```
-devel clean /path/to/ChimeraX-LocalSTA
-devel install /path/to/ChimeraX-LocalSTA
-```
+   ```
+   devel clean /path/to/ChimeraX-LocalSTA
+   devel install /path/to/ChimeraX-LocalSTA
+   ```
 
-Then restart ChimeraX.
+   Put the path in quotes if it contains spaces.
+4. Restart ChimeraX. `toolshed list` should show ChimeraX-LocalSTA with the version in
+   `bundle_info.xml`.
+
+`bundle_info.xml` and `pyproject.toml` describe the same bundle: ChimeraX uses
+`bundle_info.xml` when it is there. If you change the version or dependencies, change both.
 
 Help pages for the panel and the command are included: *Help* in the panel's context menu,
 or `help localsta`. LocalSTA depends on ArtiaX (`ChimeraX-ArtiaX`); STAR files can also be

@@ -1,0 +1,50 @@
+<!--
+  Bundle description for ChimeraX's bundle builder. It holds the same information as
+  pyproject.toml; when both are present, "devel build/install" uses this file, so keep the
+  two in step (version in particular).
+-->
+<BundleInfo name="ChimeraX-LocalSTA" version="0.8.3" package="chimerax.localsta"
+            minSessionVersion="1" maxSessionVersion="1">
+
+  <Author>LocalSTA authors</Author>
+  <Email>none@example.org</Email>
+  <URL>https://github.com/builab/ChimeraX-LocalSTA</URL>
+
+  <Synopsis>Quick local subtomogram averaging from ArtiaX particles or a STAR file</Synopsis>
+  <Description>
+LocalSTA: quick local subtomogram averaging in ChimeraX.
+
+Tools > General > LocalSTA: choose an ArtiaX particle list (optionally only the selected
+particles) or a STAR file, the tomogram and optionally a reference map. Particles are
+aligned locally (default +-12 deg in 4 deg steps, 2 iterations), with optional symmetry
+(Cn, Dn, T, O, I or helical) and missing wedge compensation, and the average is written as
+NAME.mrc in the current directory. Each run is recorded in TOMOGRAM_localsta_runs.tsv.
+
+Command:  localsta #1 particles #3 selectedOnly true
+  </Description>
+  <License>GPL-3.0-or-later</License>
+
+  <Categories>
+    <Category name="General"/>
+  </Categories>
+
+  <Dependencies>
+    <Dependency name="ChimeraX-Core" version="&gt;=1.6"/>
+    <Dependency name="ChimeraX-ArtiaX"/>
+  </Dependencies>
+
+  <!-- Help pages: Help in the panel's context menu, and "help localsta" -->
+  <DataFiles>
+    <DataFile>docs/user/commands/*.html</DataFile>
+    <DataFile>docs/user/tools/*.html</DataFile>
+    <DataFile>docs/user/tools/*.png</DataFile>
+  </DataFiles>
+
+  <Classifiers>
+    <PythonClassifier>Development Status :: 3 - Alpha</PythonClassifier>
+    <PythonClassifier>License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)</PythonClassifier>
+    <ChimeraXClassifier>ChimeraX :: Tool :: LocalSTA :: General :: Quick local subtomogram averaging from ArtiaX particles or a STAR file</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: localsta :: General :: Quick local subtomogram averaging from ArtiaX particles or a STAR file</ChimeraXClassifier>
+  </Classifiers>
+
+</BundleInfo>
